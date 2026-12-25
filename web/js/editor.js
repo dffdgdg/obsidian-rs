@@ -1,0 +1,814 @@
+window.ObsEditor = (() => {
+  let currentDoc = null;
+  let currentMode = 'notion';
+  let dirty = false;
+  let autosaveTimer = null;
+  let acItems = [];
+  let acSelected = 0;
+  let acTrigger = null;
+
+  function setSavePill(state) {
+    const el = document.getElementById('sb-save-state');
+    if (!el) return;
+    if (state === 'saving') {
+      el.textContent = 'Сохранение...';
+      el.classList.add('saving');
+    } else if (state === 'offline') {
+      el.textContent = 'Сохранено оффлайн';
+      el.classList.remove('saving');
+    } else {
+      el.textContent = 'Сохранено';
+      el.classList.remove('saving');
+    }
+  }
+
+  function setMode(mode) {
+    const prevMode = currentMode;
+    currentMode = mode;
+    const split = document.getElementById('editor-split');
+    if (!split) return;
+
+    const ta = document.getElementById('note-editor');
+    if (prevMode === 'notion' && mode !== 'notion' && ta && currentDoc) {
+      ta.value = window.ObsBlocks.getMarkdown();
+    } else if (prevMode !== 'notion' && mode === 'notion' && ta && currentDoc) {
+      window.ObsBlocks.loadMarkdown(ta.value, onBlocksChanged);
+    }
+
+    split.classList.remove('mode-notion', 'mode-edit', 'mode-split', 'mode-preview');
+    split.classList.add(`mode-${mode}`);
+    document.querySelectorAll('.seg-btn[data-mode]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.mode === mode);
+    });
+    localStorage.setItem('obs_editor_mode', mode);
+
+    if (mode === 'split' || mode === 'preview') {
+      renderPreviewAndInspector();
+    }
+  }
+
+  function onBlocksChanged(newMd) {
+    const ta = document.getElementById('note-editor');
+    if (ta) ta.value = newMd;
+    renderPreviewAndInspector(false);
+    scheduleAutosave();
+  }
+
+  function loadDocument(doc) {
+    currentDoc = doc;
+    dirty = false;
+    setSavePill('saved');
+    const emptyEl = document.getElementById('note-empty-state');
+    const wsEl = document.getElementById('note-workspace');
+    if (!doc) {
+      emptyEl?.classList.remove('hidden');
+      wsEl?.classList.add('hidden');
+      return;
+    }
+    emptyEl?.classList.add('hidden');
+    wsEl?.classList.remove('hidden');
+
+    const titleInput = document.getElementById('note-title-input');
+    const notionTitle = document.getElementById('notion-page-title');
+    const notionCrumb = document.getElementById('notion-page-crumb');
+    const crumb = document.getElementById('note-folder-crumb');
+    const textarea = document.getElementById('note-editor');
+    const mobTitle = document.getElementById('mobile-header-title');
+
+    if (titleInput) titleInput.value = doc.meta.title;
+    if (notionTitle) notionTitle.value = doc.meta.title;
+    if (crumb) crumb.textContent = doc.meta.folder ? `${doc.meta.folder}/` : '';
+    if (notionCrumb) notionCrumb.textContent = doc.meta.folder ? `Vault / ${doc.meta.folder}` : 'Vault';
+    if (textarea) textarea.value = doc.content;
+    if (mobTitle) mobTitle.textContent = doc.meta.title;
+
+    window.ObsBlocks.loadMarkdown(doc.content, onBlocksChanged);
+    renderPreviewAndInspector(true);
+    loadNoteHistory(doc.meta.path);
+  }
+
+  async function loadNoteHistory(path) {
+    const host = document.getElementById('note-history');
+    if (!host) return;
+    try {
+      const res = await window.ObsSync.apiFetch(`/api/notes/history?path=${encodeURIComponent(path)}`);
+      const versions = res.versions || [];
+      if (versions.length === 0) {
+        host.innerHTML = '<div class="muted">Предыдущих версий пока нет</div>';
+        return;
+      }
+      host.innerHTML = versions
+        .slice(0, 10)
+        .map((v) => {
+          const dt = new Date(v.created_at).toLocaleString('ru-RU', {
+            day: '2-digit',
+            month: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit'
+          });
+          return `
+            <div class="insp-item" style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
+              <div style="min-width:0;overflow:hidden;flex:1;">
+                <div style="font-weight:600;">${dt}</div>
+                <div class="muted" style="font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${window.ObsMarkdown.escHtml(v.preview || `${v.size} Б`)}</div>
+              </div>
+              <button type="button" class="btn small" data-diff-ver="${v.id}" title="Сравнить изменения">Сравнить</button>
+              <button type="button" class="btn small" data-restore-ver="${v.id}">Откат</button>
+            </div>`;
+        })
+        .join('');
+    } catch {
+      host.innerHTML = '<div class="muted">История доступна при связи с сервером</div>';
+    }
+  }
+
+  function buildExistingNotesSet() {
+    const set = new Set();
+    for (const n of window.ObsApp?.getNotesMetaList() || []) {
+      set.add(n.path.replace(/\.md$/i, '').toLowerCase());
+      set.add(n.title.toLowerCase());
+      for (const a of n.aliases || []) set.add(a.toLowerCase());
+    }
+    return set;
+  }
+
+  function renderPreviewAndInspector(renderHtml = true) {
+    if (!currentDoc) return;
+    const textarea = document.getElementById('note-editor');
+    const preview = document.getElementById('note-preview');
+    const content = textarea ? textarea.value : currentDoc.content;
+    const existingSet = buildExistingNotesSet();
+
+    if (renderHtml && preview) {
+      preview.innerHTML = window.ObsMarkdown.render(content, existingSet, {
+        notesDocsMap: window.ObsApp?.getNotesDocsMap?.()
+      });
+    }
+
+    const localMeta = window.ObsMarkdown.extractLocalMeta(currentDoc.meta.path, content);
+    const statsEl = document.getElementById('note-stats');
+    if (statsEl) {
+      statsEl.innerHTML = `
+        <div>Слов: <strong>${localMeta.word_count}</strong></div>
+        <div>Задач: <strong>${localMeta.tasks_done}/${localMeta.tasks_total}</strong></div>
+        <div>Теги: ${localMeta.tags.map((t) => `#${t}`).join(', ') || '—'}</div>
+      `;
+    }
+
+    // Update bottom status bar
+    const charCount = content.length;
+    const readMin = Math.max(1, Math.ceil(localMeta.word_count / 180));
+    const sbWords = document.getElementById('sb-words');
+    const sbChars = document.getElementById('sb-chars');
+    const sbRead = document.getElementById('sb-read-time');
+    const sbTasks = document.getElementById('sb-tasks');
+    if (sbWords) sbWords.textContent = `${localMeta.word_count} слов`;
+    if (sbChars) sbChars.textContent = `${charCount} симв.`;
+    if (sbRead) sbRead.textContent = `~${readMin} мин чтения`;
+    if (sbTasks) {
+      if (localMeta.tasks_total > 0) {
+        const pct = Math.round((localMeta.tasks_done / localMeta.tasks_total) * 100);
+        sbTasks.textContent = `Задачи: ${localMeta.tasks_done}/${localMeta.tasks_total} (${pct}%)`;
+        sbTasks.classList.toggle('done', localMeta.tasks_done === localMeta.tasks_total);
+      } else {
+        sbTasks.textContent = '';
+        sbTasks.classList.remove('done');
+      }
+    }
+
+    const tocEl = document.getElementById('note-toc');
+    if (tocEl) {
+      if (localMeta.headings.length === 0) {
+        tocEl.innerHTML = '<div class="muted">Нет заголовков</div>';
+      } else {
+        tocEl.innerHTML = localMeta.headings
+          .map(
+            (h) =>
+              `<div class="insp-item" data-scroll-line="${h.line}" style="padding-left:${
+                6 + (h.level - 1) * 10
+              }px">${window.ObsMarkdown.escHtml(h.text)}</div>`
+          )
+          .join('');
+      }
+    }
+
+    const blEl = document.getElementById('note-backlinks');
+    const blCount = document.getElementById('backlinks-count');
+    const backlinks = currentDoc.backlinks || [];
+    if (blCount) blCount.textContent = String(backlinks.length);
+    if (blEl) {
+      blEl.innerHTML =
+        backlinks.length === 0
+          ? '<div class="muted">Нет обратных ссылок</div>'
+          : backlinks
+              .map(
+                (b) =>
+                  `<div class="insp-item" data-open-path="${window.ObsMarkdown.escHtml(b.source_path)}"><strong>${window.ObsMarkdown.escHtml(b.source_title)}</strong><div class="muted">${window.ObsMarkdown.escHtml(b.snippet)}</div></div>`
+              )
+              .join('');
+    }
+
+    const olEl = document.getElementById('note-outlinks');
+    const olCount = document.getElementById('outlinks-count');
+    const outlinks = localMeta.links;
+    if (olCount) olCount.textContent = String(outlinks.length);
+    if (olEl) {
+      olEl.innerHTML =
+        outlinks.length === 0
+          ? '<div class="muted">Нет ссылок</div>'
+          : outlinks
+              .map(
+                (l) =>
+                  `<div class="insp-item" data-open-wikilink="${window.ObsMarkdown.escHtml(l)}">[[${window.ObsMarkdown.escHtml(l)}]]</div>`
+              )
+              .join('');
+    }
+
+    const notesMeta = window.ObsApp?.getNotesMetaList() || [];
+    const liveOutgoing = outlinks.map((l) => {
+      const key = l.replace(/\\/g, '/').replace(/\.md$/i, '').toLowerCase();
+      const found = notesMeta.find(
+        (m) =>
+          m.path.replace(/\.md$/i, '').toLowerCase() === key ||
+          m.title.toLowerCase() === key
+      );
+      return { target: l, resolved_path: found?.path || null, exists: Boolean(found) };
+    });
+    window.ObsGraph?.renderLocalGraph('local-graph-canvas', {
+      meta: { ...currentDoc.meta, tags: localMeta.tags },
+      backlinks,
+      outgoing_links: liveOutgoing
+    });
+  }
+
+  async function saveCurrent(silent = false) {
+    if (!currentDoc) return;
+    const textarea = document.getElementById('note-editor');
+    const content =
+      currentMode === 'notion'
+        ? window.ObsBlocks.getMarkdown()
+        : textarea
+        ? textarea.value
+        : currentDoc.content;
+    if (textarea && textarea.value !== content) textarea.value = content;
+
+    const path = currentDoc.meta.path;
+    const baseHash = currentDoc.meta.hash;
+
+    try {
+      const saved = await window.ObsSync.apiFetch('/api/notes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path, content, base_hash: baseHash })
+      });
+      currentDoc = saved;
+      dirty = false;
+      setSavePill('saved');
+      await window.ObsDB.putNote(saved);
+      window.ObsApp?.indexDoc?.(saved);
+      await window.ObsApp?.refreshMetadataOnly();
+      renderPreviewAndInspector(currentMode === 'split' || currentMode === 'preview');
+      if (!silent) window.ObsApp?.showToast('Сохранено');
+    } catch (err) {
+      if (err.isOffline) {
+        const localMeta = window.ObsMarkdown.extractLocalMeta(path, content);
+        localMeta.hash = baseHash;
+        currentDoc = { ...currentDoc, meta: localMeta, content };
+        dirty = false;
+        setSavePill('offline');
+        await window.ObsDB.putNote(currentDoc);
+        await window.ObsDB.queueNoteChange({
+          path,
+          content,
+          deleted: false,
+          base_hash: baseHash,
+          client_updated_at: Date.now()
+        });
+        await window.ObsSync.refreshPendingBadge();
+        await window.ObsApp?.reloadFromCache(false);
+        window.ObsGDrive?.scheduleAutoSync?.();
+        if (!silent) window.ObsApp?.showToast('Сохранено локально');
+      } else {
+        window.ObsApp?.showToast(`Ошибка сохранения: ${err.message}`);
+      }
+    }
+  }
+
+  function scheduleAutosave() {
+    dirty = true;
+    setSavePill('saving');
+    clearTimeout(autosaveTimer);
+    autosaveTimer = setTimeout(() => {
+      if (dirty) saveCurrent(true);
+    }, 800);
+  }
+
+  function getActiveTextarea() {
+    const active = document.activeElement;
+    if (active && active.tagName === 'TEXTAREA' && (active.dataset.blkTa || active.id === 'note-editor')) {
+      return active;
+    }
+    return document.getElementById('note-editor');
+  }
+
+  function wrapSelection(wrapStr) {
+    const ta = getActiveTextarea();
+    if (!ta) return;
+    if (currentMode === 'notion' && ta.id === 'note-editor') {
+      window.ObsApp?.showToast('Нажмите на блок текста, чтобы отформатировать');
+      return;
+    }
+    const start = ta.selectionStart;
+    const end = ta.selectionEnd;
+    const val = ta.value;
+    const sel = val.slice(start, end) || 'текст';
+    ta.setRangeText(`${wrapStr}${sel}${wrapStr}`, start, end, 'select');
+    ta.focus();
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  function prefixLine(prefix) {
+    const ta = getActiveTextarea();
+    if (!ta) return;
+    const pos = ta.selectionStart;
+    const lineStart = ta.value.lastIndexOf('\n', pos - 1) + 1;
+    ta.setRangeText(prefix, lineStart, lineStart, 'end');
+    ta.focus();
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  function insertTextAtCursor(text) {
+    const ta = getActiveTextarea();
+    if (!ta) return;
+    const pos = ta.selectionStart;
+    ta.setRangeText(text, pos, ta.selectionEnd, 'end');
+    ta.focus();
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  function checkAutocomplete() {
+    const ta = document.getElementById('note-editor');
+    const popup = document.getElementById('autocomplete-popup');
+    if (!ta || !popup) return;
+    const pos = ta.selectionStart;
+    const before = ta.value.slice(0, pos);
+
+    const linkMatch = before.match(/\[\[([^\[\]\n]*)$/);
+    if (linkMatch) {
+      const q = linkMatch[1].toLowerCase();
+      const notes = window.ObsApp?.getNotesMetaList() || [];
+      acItems = notes
+        .filter((n) => n.title.toLowerCase().includes(q) || n.path.toLowerCase().includes(q))
+        .slice(0, 10)
+        .map((n) => ({ label: n.title, sub: n.folder || '/', insert: `${n.title}]]` }));
+      acTrigger = { type: 'link', startIdx: pos - linkMatch[1].length };
+      renderAcPopup(popup);
+      return;
+    }
+
+    const tagMatch = before.match(/(?:^|\s)#([A-Za-zА-Яа-яЁё0-9_/\-]*)$/);
+    if (tagMatch) {
+      const q = tagMatch[1].toLowerCase();
+      const tags = window.ObsApp?.getAllTags() || [];
+      acItems = tags
+        .filter((t) => t.tag.toLowerCase().includes(q))
+        .slice(0, 10)
+        .map((t) => ({ label: `#${t.tag}`, sub: `${t.count}`, insert: `${t.tag} ` }));
+      acTrigger = { type: 'tag', startIdx: pos - tagMatch[1].length };
+      renderAcPopup(popup);
+      return;
+    }
+
+    hideAutocomplete();
+  }
+
+  function renderAcPopup(popup) {
+    if (acItems.length === 0) {
+      hideAutocomplete();
+      return;
+    }
+    acSelected = 0;
+    popup.innerHTML = acItems
+      .map(
+        (it, idx) =>
+          `<div class="ac-item ${idx === 0 ? 'selected' : ''}" data-ac-idx="${idx}"><span>${it.label}</span><span class="muted">${it.sub}</span></div>`
+      )
+      .join('');
+    popup.classList.remove('hidden');
+  }
+
+  function hideAutocomplete() {
+    acItems = [];
+    acTrigger = null;
+    document.getElementById('autocomplete-popup')?.classList.add('hidden');
+  }
+
+  function applyAutocomplete(idx) {
+    const ta = document.getElementById('note-editor');
+    const item = acItems[idx];
+    if (!ta || !item || !acTrigger) return;
+    ta.setRangeText(item.insert, acTrigger.startIdx, ta.selectionStart, 'end');
+    hideAutocomplete();
+    renderPreviewAndInspector(true);
+    scheduleAutosave();
+    ta.focus();
+  }
+
+  function computeLineDiff(oldText, newText) {
+    const a = (oldText || '').replace(/\r\n/g, '\n').split('\n');
+    const b = (newText || '').replace(/\r\n/g, '\n').split('\n');
+    if (a.length > 500 || b.length > 500) {
+      return [
+        ...a.map((l) => ({ type: 'del', text: l })),
+        ...b.map((l) => ({ type: 'add', text: l }))
+      ];
+    }
+    const m = a.length;
+    const n = b.length;
+    const dp = Array.from({ length: m + 1 }, () => new Uint16Array(n + 1));
+    for (let i = m - 1; i >= 0; i--) {
+      for (let j = n - 1; j >= 0; j--) {
+        dp[i][j] = a[i] === b[j] ? 1 + dp[i + 1][j + 1] : Math.max(dp[i + 1][j], dp[i][j + 1]);
+      }
+    }
+    const ops = [];
+    let i = 0;
+    let j = 0;
+    while (i < m && j < n) {
+      if (a[i] === b[j]) {
+        ops.push({ type: 'eq', text: a[i] });
+        i++;
+        j++;
+      } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+        ops.push({ type: 'del', text: a[i] });
+        i++;
+      } else {
+        ops.push({ type: 'add', text: b[j] });
+        j++;
+      }
+    }
+    while (i < m) ops.push({ type: 'del', text: a[i++] });
+    while (j < n) ops.push({ type: 'add', text: b[j++] });
+    return ops;
+  }
+
+  function insertImageMarkdownPath(imgPath, altName) {
+    if (currentMode === 'notion') {
+      const md = `${window.ObsBlocks.getMarkdown().trimEnd()}\n\n![${altName || 'image'}](${imgPath})\n`;
+      window.ObsBlocks.loadMarkdown(md, onBlocksChanged);
+      onBlocksChanged(md);
+    } else {
+      insertTextAtCursor(`\n![${altName || 'image'}](${imgPath})\n`);
+    }
+  }
+
+  async function uploadImageFile(file) {
+    if (!file) return;
+    const form = new FormData();
+    form.append('file', file, file.name || 'image.png');
+    try {
+      const res = await window.ObsSync.apiFetch('/api/attachments', {
+        method: 'POST',
+        body: form
+      });
+      insertImageMarkdownPath(res.path, file.name || 'image');
+      window.ObsApp?.showToast('Изображение добавлено');
+    } catch (err) {
+      if (err.isOffline || !navigator.onLine) {
+        const dataUrl = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => reject(reader.error);
+          reader.readAsDataURL(file);
+        });
+        const safeName = (file.name || 'image.png').replace(/[^a-zA-Z0-9._-]/g, '_');
+        const id = `att_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        const placeholderPath = `assets/offline_${Date.now()}_${safeName}`;
+        await window.ObsDB.queueAttachment({
+          id,
+          placeholderPath,
+          filename: safeName,
+          mimeType: file.type || 'image/png',
+          dataUrl,
+          createdAt: Date.now()
+        });
+        await window.ObsSync.refreshPendingBadge();
+        insertImageMarkdownPath(placeholderPath, file.name || 'image');
+        window.ObsGDrive?.scheduleAutoSync?.();
+        window.ObsApp?.showToast('Изображение сохранено локально (оффлайн/Диск)');
+      } else {
+        window.ObsApp?.showToast(`Ошибка загрузки: ${err.message}`);
+      }
+    }
+  }
+
+  function bindEvents() {
+    window.ObsBlocks.bindEvents();
+
+    const savedMode = localStorage.getItem('obs_editor_mode');
+    if (savedMode) setMode(savedMode);
+    else setMode('notion');
+
+    document.querySelectorAll('.seg-btn[data-mode]').forEach((b) => {
+      b.addEventListener('click', () => setMode(b.dataset.mode));
+    });
+
+    const ta = document.getElementById('note-editor');
+    if (ta) {
+      ta.addEventListener('input', () => {
+        renderPreviewAndInspector(true);
+        checkAutocomplete();
+        scheduleAutosave();
+      });
+
+      ta.addEventListener('keydown', (e) => {
+        const popup = document.getElementById('autocomplete-popup');
+        const acOpen = popup && !popup.classList.contains('hidden');
+        if (acOpen) {
+          if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            acSelected = (acSelected + 1) % acItems.length;
+            popup.querySelectorAll('.ac-item').forEach((el, i) => el.classList.toggle('selected', i === acSelected));
+            return;
+          }
+          if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            acSelected = (acSelected - 1 + acItems.length) % acItems.length;
+            popup.querySelectorAll('.ac-item').forEach((el, i) => el.classList.toggle('selected', i === acSelected));
+            return;
+          }
+          if (e.key === 'Enter' || e.key === 'Tab') {
+            e.preventDefault();
+            applyAutocomplete(acSelected);
+            return;
+          }
+          if (e.key === 'Escape') {
+            hideAutocomplete();
+            return;
+          }
+        }
+
+        if (e.key === 'Tab') {
+          e.preventDefault();
+          const start = ta.selectionStart;
+          ta.setRangeText('  ', start, ta.selectionEnd, 'end');
+          scheduleAutosave();
+        } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+          e.preventDefault();
+          wrapSelection('**');
+        } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'i') {
+          e.preventDefault();
+          wrapSelection('*');
+        }
+      });
+
+      ta.addEventListener('paste', (e) => {
+        const items = e.clipboardData?.items || [];
+        for (const item of items) {
+          if (item.type.startsWith('image/')) {
+            e.preventDefault();
+            uploadImageFile(item.getAsFile());
+            break;
+          }
+        }
+      });
+    }
+
+    document.getElementById('autocomplete-popup')?.addEventListener('click', (e) => {
+      const item = e.target.closest('.ac-item');
+      if (item) applyAutocomplete(Number(item.dataset.acIdx));
+    });
+
+    document.getElementById('md-quickbar')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      if (btn.dataset.mdSlash) {
+        if (currentMode !== 'notion') setMode('notion');
+        document.getElementById('btn-append-block')?.click();
+        return;
+      }
+      if (btn.dataset.mdWrap) wrapSelection(btn.dataset.mdWrap);
+      else if (btn.dataset.mdPrefix) prefixLine(btn.dataset.mdPrefix);
+      else if (btn.dataset.mdInsert) insertTextAtCursor(btn.dataset.mdInsert);
+    });
+
+    document.getElementById('btn-save-note')?.addEventListener('click', () => saveCurrent(false));
+
+    document.getElementById('btn-delete-note')?.addEventListener('click', async () => {
+      if (!currentDoc) return;
+      if (!confirm(`Удалить заметку «${currentDoc.meta.title}»?`)) return;
+      await window.ObsApp?.deleteNote(currentDoc.meta.path);
+    });
+
+    const handleRenameTitle = async (e) => {
+      if (!currentDoc) return;
+      const newName = e.target.value.trim();
+      if (!newName || newName === currentDoc.meta.title) return;
+      const folder = currentDoc.meta.folder;
+      const newPath = folder ? `${folder}/${newName}.md` : `${newName}.md`;
+      await window.ObsApp?.renameNote(currentDoc.meta.path, newPath);
+    };
+    document.getElementById('note-title-input')?.addEventListener('change', handleRenameTitle);
+    document.getElementById('notion-page-title')?.addEventListener('change', handleRenameTitle);
+
+    document.getElementById('btn-upload-img')?.addEventListener('click', () => {
+      document.getElementById('image-upload-input')?.click();
+    });
+    document.getElementById('image-upload-input')?.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (file) uploadImageFile(file);
+      e.target.value = '';
+    });
+
+    document.getElementById('btn-template-note')?.addEventListener('click', async () => {
+      const templates = (window.ObsApp?.getNotesMetaList() || []).filter((n) =>
+        n.path.startsWith('Templates/')
+      );
+      if (templates.length === 0) {
+        insertTextAtCursor(`\n## ${new Date().toISOString().slice(0, 10)}\n- [ ] \n`);
+        return;
+      }
+      const names = templates.map((t, i) => `${i + 1}. ${t.title}`).join('\n');
+      const choice = prompt(`Выберите номер шаблона:\n${names}`, '1');
+      const idx = Number(choice) - 1;
+      if (idx >= 0 && templates[idx]) {
+        try {
+          const tpl = await window.ObsApp?.fetchNoteDoc(templates[idx].path);
+          if (tpl) {
+            const today = new Date().toISOString().slice(0, 10);
+            const snippet = tpl.content.replace(/\{\{date\}\}/g, today);
+            if (currentMode === 'notion') {
+              const md = `${window.ObsBlocks.getMarkdown().trimEnd()}\n\n${snippet}`;
+              window.ObsBlocks.loadMarkdown(md, onBlocksChanged);
+              onBlocksChanged(md);
+            } else {
+              insertTextAtCursor(snippet);
+            }
+          }
+        } catch {}
+      }
+    });
+
+    document.getElementById('btn-toggle-inspector')?.addEventListener('click', () => {
+      const panel = document.getElementById('inspector-panel');
+      if (!panel) return;
+      if (window.innerWidth <= 860) panel.classList.toggle('mobile-show');
+      else panel.classList.toggle('collapsed');
+    });
+
+    document.getElementById('note-preview')?.addEventListener('click', (e) => {
+      const copyBtn = e.target.closest('.md-copy-btn');
+      if (copyBtn) {
+        const codeEl = copyBtn.closest('.md-code-block')?.querySelector('code');
+        if (codeEl) {
+          navigator.clipboard?.writeText(codeEl.textContent || '');
+          copyBtn.textContent = 'Скопировано';
+          setTimeout(() => {
+            copyBtn.textContent = 'Копировать';
+          }, 1500);
+        }
+        return;
+      }
+
+      const cb = e.target.closest('input[type="checkbox"][data-task-line]');
+      if (cb && ta) {
+        const lineIdx = Number(cb.dataset.taskLine);
+        const lines = ta.value.replace(/\r\n/g, '\n').split('\n');
+        if (lines[lineIdx] !== undefined) {
+          lines[lineIdx] = cb.checked
+            ? lines[lineIdx].replace(/\[ \]/, '[x]')
+            : lines[lineIdx].replace(/\[[xX]\]/, '[ ]');
+          ta.value = lines.join('\n');
+          renderPreviewAndInspector(true);
+          scheduleAutosave();
+        }
+        return;
+      }
+
+      const wl = e.target.closest('a[data-wikilink]');
+      if (wl) {
+        e.preventDefault();
+        window.ObsApp?.createOrOpenWikilink(wl.dataset.wikilink);
+        return;
+      }
+
+      const tg = e.target.closest('a[data-tag]');
+      if (tg) {
+        e.preventDefault();
+        window.ObsApp?.searchByTag(tg.dataset.tag);
+      }
+    });
+
+    document.getElementById('inspector-panel')?.addEventListener('click', (e) => {
+      const pEl = e.target.closest('[data-open-path]');
+      if (pEl) {
+        window.ObsApp?.openNote(pEl.dataset.openPath);
+        return;
+      }
+      const wEl = e.target.closest('[data-open-wikilink]');
+      if (wEl) {
+        window.ObsApp?.createOrOpenWikilink(wEl.dataset.openWikilink);
+        return;
+      }
+      const hEl = e.target.closest('[data-scroll-line]');
+      if (hEl) {
+        if (currentMode === 'notion') {
+          const headings = document.querySelectorAll('.blk-type-h1, .blk-type-h2, .blk-type-h3');
+          const txt = hEl.textContent?.trim();
+          for (const node of headings) {
+            if (node.textContent?.trim() === txt) {
+              node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              break;
+            }
+          }
+        } else {
+          const target = document.getElementById(`h-${hEl.dataset.scrollLine}`);
+          if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+        return;
+      }
+      const diffBtn = e.target.closest('[data-diff-ver]');
+      if (diffBtn && currentDoc) {
+        const vid = diffBtn.dataset.diffVer;
+        window.ObsSync.apiFetch(
+          `/api/notes/history?path=${encodeURIComponent(currentDoc.meta.path)}&version_id=${encodeURIComponent(vid)}`
+        )
+          .then((res) => {
+            const modal = document.getElementById('modal-version-diff');
+            const body = document.getElementById('version-diff-body');
+            const titleEl = document.getElementById('version-diff-title');
+            const restModalBtn = document.getElementById('btn-diff-restore');
+            if (!modal || !body) return;
+            const currentText =
+              currentMode === 'notion'
+                ? window.ObsBlocks.getMarkdown()
+                : document.getElementById('note-editor')?.value || currentDoc.content;
+            const ops = computeLineDiff(res.content || '', currentText || '');
+            if (titleEl) {
+              const dt = new Date(Number(vid)).toLocaleString('ru-RU');
+              titleEl.textContent = `Сравнение версии от ${dt} с текущим текстом`;
+            }
+            if (restModalBtn) restModalBtn.dataset.restoreVid = vid;
+            body.innerHTML = ops
+              .map((op) => {
+                const cls = op.type === 'add' ? 'diff-add' : op.type === 'del' ? 'diff-del' : 'diff-eq';
+                const pfx = op.type === 'add' ? '+ ' : op.type === 'del' ? '- ' : '  ';
+                return `<div class="diff-line ${cls}">${pfx}${window.ObsMarkdown.escHtml(op.text || ' ')}</div>`;
+              })
+              .join('');
+            modal.classList.remove('hidden');
+          })
+          .catch((err) => window.ObsApp?.showToast(err.message));
+        return;
+      }
+
+      const restBtn = e.target.closest('[data-restore-ver]');
+      if (restBtn && currentDoc) {
+        const vid = restBtn.dataset.restoreVer;
+        if (!confirm('Восстановить эту версию заметки? Текущий текст сохранится в истории.')) return;
+        window.ObsSync.apiFetch('/api/notes/history/restore', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: currentDoc.meta.path, version_id: vid })
+        })
+          .then((doc) => {
+            loadDocument(doc);
+            window.ObsApp?.showToast('Версия восстановлена');
+          })
+          .catch((err) => window.ObsApp?.showToast(err.message));
+      }
+    });
+
+    document.getElementById('btn-close-diff-modal')?.addEventListener('click', () => {
+      document.getElementById('modal-version-diff')?.classList.add('hidden');
+    });
+    document.getElementById('btn-close-diff-2')?.addEventListener('click', () => {
+      document.getElementById('modal-version-diff')?.classList.add('hidden');
+    });
+    document.getElementById('btn-diff-restore')?.addEventListener('click', (e) => {
+      const vid = e.currentTarget.dataset.restoreVid;
+      if (!vid || !currentDoc) return;
+      if (!confirm('Восстановить эту версию заметки? Текущий текст сохранится в истории.')) return;
+      window.ObsSync.apiFetch('/api/notes/history/restore', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: currentDoc.meta.path, version_id: vid })
+      })
+        .then((doc) => {
+          document.getElementById('modal-version-diff')?.classList.add('hidden');
+          loadDocument(doc);
+          window.ObsApp?.showToast('Версия восстановлена');
+        })
+        .catch((err) => window.ObsApp?.showToast(err.message));
+    });
+  }
+
+  return {
+    loadDocument,
+    saveCurrent,
+    setMode,
+    isDirty: () => dirty,
+    getCurrentDoc: () => currentDoc,
+    bindEvents
+  };
+})();

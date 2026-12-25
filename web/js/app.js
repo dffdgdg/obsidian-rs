@@ -1,0 +1,1049 @@
+window.ObsApp = (() => {
+  let notesMeta = [];
+  let notesDocsMap = new Map();
+  let tagsList = [];
+
+  function indexDocIntoMap(d) {
+    if (!d?.meta?.path) return;
+    notesDocsMap.set(d.meta.path.replace(/\.md$/i, '').toLowerCase(), d);
+    if (d.meta.title) notesDocsMap.set(d.meta.title.toLowerCase(), d);
+  }
+  let openTabs = [];
+  let activeNotePath = null;
+  let collapsedFolders = new Set(JSON.parse(localStorage.getItem('obs_collapsed_folders') || '[]'));
+
+  function showToast(msg) {
+    const container = document.getElementById('toast-container');
+    if (!container) return;
+    const el = document.createElement('div');
+    el.className = 'toast';
+    el.textContent = msg;
+    container.appendChild(el);
+    setTimeout(() => el.remove(), 3400);
+  }
+
+  function switchView(viewName) {
+    document.querySelectorAll('.view').forEach((v) => v.classList.remove('active'));
+    document.getElementById(`view-${viewName}`)?.classList.add('active');
+
+    document.querySelectorAll('.ribbon-btn[data-view], .mob-nav-btn[data-view]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.view === viewName);
+    });
+
+    if (viewName === 'graph') window.ObsGraph.loadAndRender();
+    if (viewName === 'database') window.ObsDatabase.loadAndRender();
+    if (viewName === 'calendar') window.ObsCalendar.refreshData();
+    if (viewName === 'sync') window.ObsSync.initSyncView();
+  }
+
+  function closeMobileSidebar() {
+    document.getElementById('vault-sidebar')?.classList.remove('open');
+    document.getElementById('sidebar-backdrop')?.classList.add('hidden');
+  }
+
+  function openMobileSidebar() {
+    document.getElementById('vault-sidebar')?.classList.add('open');
+    document.getElementById('sidebar-backdrop')?.classList.remove('hidden');
+  }
+
+  async function reloadAll() {
+    try {
+      const [allDocs, tags] = await Promise.all([
+        window.ObsSync.apiFetch('/api/notes/all'),
+        window.ObsSync.apiFetch('/api/tags')
+      ]);
+      await window.ObsDB.replaceAllNotes(allDocs);
+      notesDocsMap = new Map();
+      for (const d of allDocs) indexDocIntoMap(d);
+      notesMeta = allDocs.map((d) => d.meta);
+      tagsList = tags;
+      renderTreeFromMeta();
+      renderTagsList();
+
+      if (!activeNotePath && notesMeta.length > 0) {
+        const welcome = notesMeta.find((n) => n.path === 'Добро пожаловать.md') || notesMeta[0];
+        await openNote(welcome.path);
+      } else if (activeNotePath) {
+        const found = allDocs.find((d) => d.meta.path === activeNotePath);
+        if (found) window.ObsEditor.loadDocument(found);
+      }
+    } catch {
+      await reloadFromCache(true);
+    }
+    await window.ObsCalendar.refreshData();
+    await window.ObsSync.refreshPendingBadge();
+  }
+
+  async function reloadFromCache(openInitial = true) {
+    const cached = await window.ObsDB.getAllNotes();
+    notesDocsMap = new Map();
+    for (const d of cached) indexDocIntoMap(d);
+    notesMeta = cached.map((c) => c.meta);
+    const tagMap = new Map();
+    for (const m of notesMeta) {
+      for (const t of m.tags || []) tagMap.set(t, (tagMap.get(t) || 0) + 1);
+    }
+    tagsList = Array.from(tagMap.entries()).map(([tag, count]) => ({ tag, count }));
+    renderTreeFromMeta();
+    renderTagsList();
+    if (openInitial && !activeNotePath && notesMeta.length > 0) {
+      const welcome = notesMeta.find((n) => n.path === 'Добро пожаловать.md') || notesMeta[0];
+      await openNote(welcome.path);
+    } else if (activeNotePath) {
+      const found = cached.find((c) => c.meta.path === activeNotePath);
+      if (found && !window.ObsEditor?.isDirty?.()) {
+        window.ObsEditor.loadDocument(found);
+      } else if (!found) {
+        openTabs = openTabs.filter((t) => t !== activeNotePath);
+        activeNotePath = openTabs[openTabs.length - 1] || null;
+        renderTabs();
+        if (activeNotePath) await openNote(activeNotePath);
+        else window.ObsEditor.loadDocument(null);
+      }
+    }
+  }
+
+  async function refreshMetadataOnly() {
+    try {
+      const [meta, tags] = await Promise.all([
+        window.ObsSync.apiFetch('/api/notes'),
+        window.ObsSync.apiFetch('/api/tags')
+      ]);
+      notesMeta = meta;
+      tagsList = tags;
+      renderTreeFromMeta();
+      renderTagsList();
+    } catch {}
+  }
+
+  function buildTreeObject(metaList) {
+    const root = { name: 'Vault', path: '', is_dir: true, dirs: new Map(), files: [] };
+    for (const m of metaList) {
+      const parts = m.path.split('/');
+      let curr = root;
+      let acc = '';
+      for (let i = 0; i < parts.length - 1; i++) {
+        const seg = parts[i];
+        acc = acc ? `${acc}/${seg}` : seg;
+        if (!curr.dirs.has(seg)) {
+          curr.dirs.set(seg, { name: seg, path: acc, is_dir: true, dirs: new Map(), files: [] });
+        }
+        curr = curr.dirs.get(seg);
+      }
+      curr.files.push({ name: parts[parts.length - 1], path: m.path, title: m.title });
+    }
+    return root;
+  }
+
+  function renderTreeFromMeta() {
+    const container = document.getElementById('file-tree');
+    if (!container) return;
+    const tree = buildTreeObject(notesMeta);
+
+    const renderNode = (node) => {
+      const parts = [];
+      const sortedDirs = Array.from(node.dirs.values()).sort((a, b) => a.name.localeCompare(b.name));
+      for (const d of sortedDirs) {
+        const isCollapsed = collapsedFolders.has(d.path);
+        parts.push(`
+          <div class="tree-folder">
+            <div class="tree-folder-hdr" data-folder-path="${d.path}">
+              ${window.ObsIcons.svg(isCollapsed ? 'chevronRight' : 'chevronDown', 13)}
+              ${window.ObsIcons.svg(isCollapsed ? 'folder' : 'folderOpen', 14)}
+              <span class="tree-name">${window.ObsMarkdown.escHtml(d.name)}</span>
+            </div>
+            <div class="tree-children ${isCollapsed ? 'collapsed' : ''}">
+              ${renderNode(d)}
+            </div>
+          </div>
+        `);
+      }
+      const sortedFiles = [...node.files].sort((a, b) => a.name.localeCompare(b.name));
+      for (const f of sortedFiles) {
+        const activeCls = f.path === activeNotePath ? 'active' : '';
+        parts.push(`
+          <div class="tree-file ${activeCls}" data-note-path="${f.path}">
+            ${window.ObsIcons.svg('fileText', 14)}
+            <span class="tree-name">${window.ObsMarkdown.escHtml(f.title)}</span>
+          </div>
+        `);
+      }
+      return parts.join('');
+    };
+
+    container.innerHTML = renderNode(tree) || '<div class="muted">Нет заметок</div>';
+  }
+
+  function renderTagsList() {
+    const box = document.getElementById('tags-list');
+    if (!box) return;
+    if (tagsList.length === 0) {
+      box.innerHTML = '<div class="muted">Теги появятся, когда вы добавите #тег в заметку.</div>';
+      return;
+    }
+    box.innerHTML = tagsList
+      .map((t) => `<span class="tag-chip" data-tag-filter="${t.tag}">#${t.tag} <small>${t.count}</small></span>`)
+      .join('');
+  }
+
+  function renderTabs() {
+    const bar = document.getElementById('tabs-bar');
+    if (!bar) return;
+    bar.innerHTML = openTabs
+      .map((path) => {
+        const title = path.split('/').pop().replace(/\.md$/i, '');
+        const activeCls = path === activeNotePath ? 'active' : '';
+        return `
+          <div class="tab-item ${activeCls}" data-tab-path="${path}">
+            ${window.ObsIcons.svg('fileText', 12)}
+            <span class="tab-title">${window.ObsMarkdown.escHtml(title)}</span>
+            <button class="tab-close" data-close-tab="${path}" title="Закрыть">${window.ObsIcons.svg('x', 12)}</button>
+          </div>`;
+      })
+      .join('');
+  }
+
+  async function fetchNoteDoc(path) {
+    try {
+      const doc = await window.ObsSync.apiFetch(`/api/notes/item?path=${encodeURIComponent(path)}`);
+      await window.ObsDB.putNote(doc);
+      indexDocIntoMap(doc);
+      return doc;
+    } catch {
+      const cached = await window.ObsDB.getNote(path);
+      if (cached) indexDocIntoMap(cached);
+      return cached;
+    }
+  }
+
+  async function openNote(path) {
+    const doc = await fetchNoteDoc(path);
+    if (!doc) {
+      showToast(`Заметка не найдена: ${path}`);
+      return;
+    }
+    activeNotePath = doc.meta.path;
+    if (!openTabs.includes(activeNotePath)) openTabs.push(activeNotePath);
+    renderTabs();
+    renderTreeFromMeta();
+    window.ObsEditor.loadDocument(doc);
+    closeMobileSidebar();
+  }
+
+  async function createAndOpenNote(path, content) {
+    const cleanPath = path.toLowerCase().endsWith('.md') ? path : `${path}.md`;
+    try {
+      const saved = await window.ObsSync.apiFetch('/api/notes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: cleanPath, content })
+      });
+      await window.ObsDB.putNote(saved);
+      await refreshMetadataOnly();
+      await openNote(saved.meta.path);
+    } catch (err) {
+      if (err.isOffline) {
+        const doc = {
+          meta: window.ObsMarkdown.extractLocalMeta(cleanPath, content),
+          content,
+          backlinks: [],
+          outgoing_links: []
+        };
+        await window.ObsDB.putNote(doc);
+        await window.ObsDB.queueNoteChange({
+          path: cleanPath,
+          content,
+          deleted: false,
+          base_hash: null,
+          client_updated_at: Date.now()
+        });
+        await window.ObsSync.refreshPendingBadge();
+        await reloadFromCache(false);
+        await openNote(cleanPath);
+        window.ObsGDrive?.scheduleAutoSync?.();
+      } else {
+        showToast(`Ошибка: ${err.message}`);
+      }
+    }
+  }
+
+  async function createOrOpenWikilink(target) {
+    const clean = target.trim().replace(/\\/g, '/').replace(/\.md$/i, '');
+    const lower = clean.toLowerCase();
+    const match =
+      notesMeta.find((n) => n.path.replace(/\.md$/i, '').toLowerCase() === lower) ||
+      notesMeta.find((n) => n.title.toLowerCase() === lower) ||
+      notesMeta.find((n) => (n.aliases || []).some((a) => a.toLowerCase() === lower));
+    if (match) {
+      await openNote(match.path);
+    } else {
+      const path = `${clean}.md`;
+      await createAndOpenNote(path, `# ${clean.split('/').pop()}\n\n`);
+    }
+  }
+
+  async function openDailyNote() {
+    const today = new Date().toISOString().slice(0, 10);
+    try {
+      const doc = await window.ObsSync.apiFetch('/api/notes/daily', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ date: today })
+      });
+      await window.ObsDB.putNote(doc);
+      await refreshMetadataOnly();
+      await openNote(doc.meta.path);
+      switchView('notes');
+    } catch {
+      await createOrOpenWikilink(`Daily/${today}`);
+      switchView('notes');
+    }
+  }
+
+  async function deleteNote(path) {
+    let localSnap = null;
+    try {
+      await window.ObsSync.apiFetch(`/api/notes/item?path=${encodeURIComponent(path)}`, { method: 'DELETE' });
+      await window.ObsDB.deleteNote(path);
+    } catch (err) {
+      if (err.isOffline) {
+        localSnap = await window.ObsDB.getNote(path);
+        if (localSnap) {
+          const trash = (await window.ObsDB.getMeta('local_trash', [])) || [];
+          trash.unshift({
+            id: `ltr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            original_path: path,
+            deleted_at: Date.now(),
+            preview: (localSnap.content || '').slice(0, 120),
+            content: localSnap.content || ''
+          });
+          await window.ObsDB.setMeta('local_trash', trash.slice(0, 50));
+        }
+        await window.ObsDB.deleteNote(path);
+        await window.ObsDB.queueNoteChange({
+          path,
+          content: null,
+          deleted: true,
+          base_hash: null,
+          client_updated_at: Date.now()
+        });
+        await window.ObsSync.refreshPendingBadge();
+        window.ObsGDrive?.scheduleAutoSync?.();
+      } else {
+        showToast(`Ошибка удаления: ${err.message}`);
+        return;
+      }
+    }
+
+    openTabs = openTabs.filter((t) => t !== path);
+    if (activeNotePath === path) {
+      activeNotePath = openTabs[openTabs.length - 1] || null;
+    }
+    await reloadFromCache(false);
+    if (activeNotePath) await openNote(activeNotePath);
+    else window.ObsEditor.loadDocument(null);
+    renderTabs();
+  }
+
+  async function renameNote(fromPath, toPath) {
+    try {
+      const doc = await window.ObsSync.apiFetch('/api/notes/rename', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ from: fromPath, to: toPath, update_links: true })
+      });
+      openTabs = openTabs.map((t) => (t === fromPath ? doc.meta.path : t));
+      activeNotePath = doc.meta.path;
+      await reloadAll();
+      await openNote(doc.meta.path);
+      showToast('Заметка переименована (ссылки обновлены)');
+    } catch (err) {
+      if (err.isOffline) {
+        const cleanTo = toPath.toLowerCase().endsWith('.md') ? toPath : `${toPath}.md`;
+        const oldDoc = await window.ObsDB.getNote(fromPath);
+        if (!oldDoc) return;
+        const oldStem = fromPath.replace(/\.md$/i, '').split('/').pop();
+        const newStem = cleanTo.replace(/\.md$/i, '').split('/').pop();
+
+        // Update [[oldStem]] links across cached notes
+        if (oldStem && newStem && oldStem.toLowerCase() !== newStem.toLowerCase()) {
+          const allNotes = await window.ObsDB.getAllNotes();
+          const escaped = oldStem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const re = new RegExp(`\\[\\[${escaped}((?:[|#][^\\]\\n]*)?)\\]\\]`, 'gi');
+          for (const n of allNotes) {
+            if (n.path === fromPath) continue;
+            const nextContent = (n.content || '').replace(re, `[[${newStem}$1]]`);
+            if (nextContent !== n.content) {
+              const updatedMeta = window.ObsMarkdown.extractLocalMeta(n.path, nextContent);
+              updatedMeta.hash = n.meta?.hash || null;
+              await window.ObsDB.putNote({ ...n, meta: updatedMeta, content: nextContent });
+              await window.ObsDB.queueNoteChange({
+                path: n.path,
+                content: nextContent,
+                deleted: false,
+                base_hash: n.meta?.hash || null,
+                client_updated_at: Date.now()
+              });
+            }
+          }
+        }
+
+        const newMeta = window.ObsMarkdown.extractLocalMeta(cleanTo, oldDoc.content);
+        await window.ObsDB.deleteNote(fromPath);
+        await window.ObsDB.queueNoteChange({
+          path: fromPath,
+          content: null,
+          deleted: true,
+          base_hash: oldDoc.meta?.hash || null,
+          client_updated_at: Date.now()
+        });
+        await window.ObsDB.putNote({
+          meta: newMeta,
+          content: oldDoc.content,
+          backlinks: [],
+          outgoing_links: []
+        });
+        await window.ObsDB.queueNoteChange({
+          path: cleanTo,
+          content: oldDoc.content,
+          deleted: false,
+          base_hash: null,
+          client_updated_at: Date.now()
+        });
+        await window.ObsSync.refreshPendingBadge();
+        openTabs = openTabs.map((t) => (t === fromPath ? cleanTo : t));
+        activeNotePath = cleanTo;
+        await reloadFromCache(false);
+        await openNote(cleanTo);
+        window.ObsGDrive?.scheduleAutoSync?.();
+        showToast('Заметка переименована (ссылки обновлены)');
+      } else {
+        showToast(`Ошибка переименования: ${err.message}`);
+      }
+    }
+  }
+
+  async function runSidebarSearch(query, tagFilter = null) {
+    const box = document.getElementById('search-results-box');
+    if (!box) return;
+    if (!query.trim() && !tagFilter) {
+      box.classList.add('hidden');
+      box.innerHTML = '';
+      return;
+    }
+
+    let hits = [];
+    try {
+      const params = new URLSearchParams();
+      if (query.trim()) params.set('q', query.trim());
+      if (tagFilter) params.set('tag', tagFilter);
+      hits = await window.ObsSync.apiFetch(`/api/search?${params.toString()}`);
+    } catch {
+      const q = query.trim().toLowerCase();
+      const cached = await window.ObsDB.getAllNotes();
+      hits = cached
+        .filter((n) => {
+          if (tagFilter && !(n.meta.tags || []).includes(tagFilter)) return false;
+          if (!q) return true;
+          return n.meta.title.toLowerCase().includes(q) || n.content.toLowerCase().includes(q);
+        })
+        .slice(0, 30)
+        .map((n) => ({ path: n.path, title: n.meta.title, snippet: n.content.slice(0, 100) }));
+    }
+
+    box.classList.remove('hidden');
+    box.innerHTML =
+      hits.length === 0
+        ? '<div class="muted">Ничего не найдено</div>'
+        : hits
+            .map(
+              (h) => `
+          <div class="search-hit" data-note-path="${h.path}">
+            <div class="search-hit-title">${h.title}</div>
+            <div class="search-hit-snip">${h.snippet || h.path}</div>
+          </div>`
+            )
+            .join('');
+  }
+
+  function searchByTag(tag) {
+    const inp = document.getElementById('sidebar-search-input');
+    if (inp) inp.value = `tag:${tag}`;
+    document.querySelector('.subtab-btn[data-side-tab="files"]')?.click();
+    openMobileSidebar();
+    runSidebarSearch('', tag);
+  }
+
+  function openQuickSwitcher() {
+    const modal = document.getElementById('modal-switcher');
+    const inp = document.getElementById('switcher-input');
+    modal.classList.remove('hidden');
+    inp.value = '';
+    renderSwitcherList('');
+    inp.focus();
+  }
+
+  function renderSwitcherList(query) {
+    const list = document.getElementById('switcher-list');
+    const q = query.trim().toLowerCase();
+    const cleanQ = q.startsWith('>') ? q.slice(1).trim() : q;
+    const isCmdOnly = q.startsWith('>');
+
+    const commands = [
+      { id: 'cmd:daily', icon: 'sun', label: 'Открыть ежедневную заметку', hint: 'Daily' },
+      { id: 'cmd:plan', icon: 'plus', label: 'Запланировать событие себе', hint: 'Календарь' },
+      { id: 'cmd:calendar', icon: 'calendar', label: 'Перейти в Календарь и планы', hint: 'Ctrl+2' },
+      { id: 'cmd:graph', icon: 'network', label: 'Открыть Граф связей', hint: 'Ctrl+3' },
+      { id: 'cmd:database', icon: 'kanban', label: 'Открыть Базу заметок и Канбан', hint: 'Ctrl+4' },
+      { id: 'cmd:sync', icon: 'refresh', label: 'Синхронизация (Телефон / Git)', hint: 'Sync' },
+      { id: 'cmd:theme', icon: 'moon', label: 'Сменить тему (Тёмная / Светлая)', hint: 'Тема' }
+    ];
+
+    const matchedNotes = isCmdOnly
+      ? []
+      : notesMeta
+          .filter((n) => !cleanQ || n.title.toLowerCase().includes(cleanQ) || n.path.toLowerCase().includes(cleanQ))
+          .slice(0, 10);
+
+    const matchedCmds = commands.filter(
+      (c) => isCmdOnly || !cleanQ || c.label.toLowerCase().includes(cleanQ) || c.hint.toLowerCase().includes(cleanQ)
+    );
+
+    const rows = [];
+    for (const m of matchedNotes) {
+      rows.push(`
+        <div class="switcher-item" data-sw-path="${window.ObsMarkdown.escHtml(m.path)}">
+          <span class="sw-left">${window.ObsIcons.svg('fileText', 14)} ${window.ObsMarkdown.escHtml(m.title)}</span>
+          <span class="muted">${window.ObsMarkdown.escHtml(m.folder || 'Vault')}</span>
+        </div>`);
+    }
+    if (!isCmdOnly && cleanQ && !matchedNotes.some((m) => m.title.toLowerCase() === cleanQ)) {
+      rows.push(
+        `<div class="switcher-item" data-sw-create="${window.ObsMarkdown.escHtml(query.trim())}"><span class="sw-left">${window.ObsIcons.svg('filePlus', 14)} Создать заметку «${window.ObsMarkdown.escHtml(query.trim())}»</span><span class="muted">Enter</span></div>`
+      );
+    }
+    if (matchedCmds.length > 0) {
+      rows.push('<div class="ctx-label" style="margin-top:4px;">Команды</div>');
+      for (const c of matchedCmds) {
+        rows.push(`
+          <div class="switcher-item" data-sw-cmd="${c.id}">
+            <span class="sw-left">${window.ObsIcons.svg(c.icon, 14)} ${c.label}</span>
+            <kbd class="kbd-hint">${c.hint}</kbd>
+          </div>`);
+      }
+    }
+
+    list.innerHTML = rows.join('');
+    const first = list.querySelector('.switcher-item');
+    if (first) first.classList.add('active');
+  }
+
+  function applyThemeIcon(theme) {
+    const ico = document.querySelector('#btn-theme-toggle .ico');
+    if (ico && window.ObsIcons) {
+      ico.innerHTML = window.ObsIcons.svg(theme === 'dark' ? 'sun' : 'moon', 18);
+    }
+  }
+
+  function initTheme() {
+    const saved = localStorage.getItem('obs_theme') || 'dark';
+    document.documentElement.setAttribute('data-theme', saved);
+    applyThemeIcon(saved);
+  }
+
+  function initSse() {
+    try {
+      const es = new EventSource('/api/events');
+      es.addEventListener('notes', () => {
+        refreshMetadataOnly();
+      });
+      es.addEventListener('friends', () => {
+        if (document.getElementById('view-calendar')?.classList.contains('active')) {
+          window.ObsCalendar.refreshData();
+        }
+      });
+    } catch {}
+  }
+
+  function registerServiceWorker() {
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+  }
+
+  function bindEvents() {
+    document.querySelectorAll('.ribbon-btn[data-view], .mob-nav-btn[data-view]').forEach((b) => {
+      b.addEventListener('click', () => switchView(b.dataset.view));
+    });
+
+    document.querySelectorAll('.subtab-btn[data-side-tab]').forEach((b) => {
+      b.addEventListener('click', () => {
+        document.querySelectorAll('.subtab-btn').forEach((x) => x.classList.remove('active'));
+        document.querySelectorAll('.side-panel').forEach((p) => p.classList.remove('active'));
+        b.classList.add('active');
+        document.getElementById(`side-panel-${b.dataset.sideTab}`)?.classList.add('active');
+      });
+    });
+
+    document.getElementById('btn-open-sidebar')?.addEventListener('click', openMobileSidebar);
+    document.getElementById('btn-close-sidebar')?.addEventListener('click', closeMobileSidebar);
+    document.getElementById('sidebar-backdrop')?.addEventListener('click', closeMobileSidebar);
+
+    const toggleDesktopSidebar = () => {
+      const sb = document.getElementById('vault-sidebar');
+      const btn = document.getElementById('btn-toggle-sidebar-desktop');
+      if (!sb) return;
+      const collapsed = sb.classList.toggle('desktop-collapsed');
+      btn?.classList.toggle('active', !collapsed);
+      localStorage.setItem('obs_sidebar_collapsed', collapsed ? '1' : '0');
+    };
+    if (localStorage.getItem('obs_sidebar_collapsed') === '1') {
+      document.getElementById('vault-sidebar')?.classList.add('desktop-collapsed');
+    } else {
+      document.getElementById('btn-toggle-sidebar-desktop')?.classList.add('active');
+    }
+    document.getElementById('btn-toggle-sidebar-desktop')?.addEventListener('click', toggleDesktopSidebar);
+
+    document.getElementById('btn-theme-toggle')?.addEventListener('click', () => {
+      const cur = document.documentElement.getAttribute('data-theme');
+      const next = cur === 'dark' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', next);
+      localStorage.setItem('obs_theme', next);
+      applyThemeIcon(next);
+    });
+
+    document.getElementById('btn-daily-ribbon')?.addEventListener('click', openDailyNote);
+    document.getElementById('btn-mobile-daily')?.addEventListener('click', openDailyNote);
+    document.getElementById('btn-empty-daily')?.addEventListener('click', openDailyNote);
+    document.getElementById('btn-empty-calendar')?.addEventListener('click', () => switchView('calendar'));
+
+    const promptNewNote = async () => {
+      const name = prompt('Путь или название заметки (например: Идеи/Проект):');
+      if (!name || !name.trim()) return;
+      const title = name.trim().split('/').pop().replace(/\.md$/i, '');
+      await createAndOpenNote(name.trim(), `# ${title}\n\n`);
+      switchView('notes');
+    };
+    document.getElementById('btn-new-note')?.addEventListener('click', promptNewNote);
+    document.getElementById('btn-empty-new')?.addEventListener('click', promptNewNote);
+
+    document.getElementById('btn-new-folder')?.addEventListener('click', async () => {
+      const path = prompt('Название папки (например: Работа/Проекты):');
+      if (!path || !path.trim()) return;
+      try {
+        await window.ObsSync.apiFetch('/api/folders', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: path.trim() })
+        });
+        await refreshMetadataOnly();
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+
+    document.getElementById('file-tree')?.addEventListener('click', (e) => {
+      const folderHdr = e.target.closest('.tree-folder-hdr');
+      if (folderHdr) {
+        const fp = folderHdr.dataset.folderPath;
+        if (collapsedFolders.has(fp)) collapsedFolders.delete(fp);
+        else collapsedFolders.add(fp);
+        localStorage.setItem('obs_collapsed_folders', JSON.stringify(Array.from(collapsedFolders)));
+        renderTreeFromMeta();
+        return;
+      }
+      const fileEl = e.target.closest('.tree-file[data-note-path]');
+      if (fileEl) {
+        openNote(fileEl.dataset.notePath);
+        switchView('notes');
+      }
+    });
+
+    document.getElementById('search-results-box')?.addEventListener('click', (e) => {
+      const hit = e.target.closest('.search-hit[data-note-path]');
+      if (hit) {
+        openNote(hit.dataset.notePath);
+        switchView('notes');
+      }
+    });
+
+    document.getElementById('tags-list')?.addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-tag-filter]');
+      if (chip) searchByTag(chip.dataset.tagFilter);
+    });
+
+    document.getElementById('tabs-bar')?.addEventListener('click', (e) => {
+      const closeBtn = e.target.closest('[data-close-tab]');
+      if (closeBtn) {
+        e.stopPropagation();
+        const p = closeBtn.dataset.closeTab;
+        openTabs = openTabs.filter((t) => t !== p);
+        if (activeNotePath === p) {
+          activeNotePath = openTabs[openTabs.length - 1] || null;
+          if (activeNotePath) openNote(activeNotePath);
+          else window.ObsEditor.loadDocument(null);
+        }
+        renderTabs();
+        return;
+      }
+      const tab = e.target.closest('.tab-item[data-tab-path]');
+      if (tab) {
+        openNote(tab.dataset.tabPath);
+      }
+    });
+
+    document.getElementById('sidebar-search-input')?.addEventListener('input', (e) => {
+      runSidebarSearch(e.target.value);
+    });
+
+    document.getElementById('btn-quick-switcher')?.addEventListener('click', openQuickSwitcher);
+    document.getElementById('btn-mobile-search')?.addEventListener('click', openQuickSwitcher);
+
+    // Backdrop click closes any modal
+    document.querySelectorAll('.modal').forEach((m) => {
+      m.addEventListener('click', (e) => {
+        if (e.target === m) m.classList.add('hidden');
+      });
+    });
+
+    document.getElementById('switcher-input')?.addEventListener('input', (e) => renderSwitcherList(e.target.value));
+    document.getElementById('switcher-input')?.addEventListener('keydown', (e) => {
+      const items = Array.from(document.querySelectorAll('#switcher-list .switcher-item'));
+      const curIdx = items.findIndex((el) => el.classList.contains('active'));
+      if (e.key === 'ArrowDown' && items.length > 0) {
+        e.preventDefault();
+        items.forEach((el) => el.classList.remove('active'));
+        const next = items[(curIdx + 1) % items.length];
+        next.classList.add('active');
+        next.scrollIntoView({ block: 'nearest' });
+      } else if (e.key === 'ArrowUp' && items.length > 0) {
+        e.preventDefault();
+        items.forEach((el) => el.classList.remove('active'));
+        const prev = items[(curIdx - 1 + items.length) % items.length];
+        prev.classList.add('active');
+        prev.scrollIntoView({ block: 'nearest' });
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        const active = items[curIdx] || items[0];
+        if (active) active.click();
+      }
+    });
+    document.getElementById('switcher-list')?.addEventListener('click', (e) => {
+      const item = e.target.closest('.switcher-item');
+      if (!item) return;
+      document.getElementById('modal-switcher').classList.add('hidden');
+      if (item.dataset.swPath) {
+        openNote(item.dataset.swPath);
+        switchView('notes');
+      } else if (item.dataset.swCreate) {
+        createOrOpenWikilink(item.dataset.swCreate);
+        switchView('notes');
+      } else if (item.dataset.swCmd) {
+        const cmd = item.dataset.swCmd;
+        if (cmd === 'cmd:daily') openDailyNote();
+        else if (cmd === 'cmd:calendar') switchView('calendar');
+        else if (cmd === 'cmd:plan') {
+          switchView('calendar');
+          document.getElementById('btn-plan-self')?.click();
+        } else if (cmd === 'cmd:graph') switchView('graph');
+        else if (cmd === 'cmd:database') switchView('database');
+        else if (cmd === 'cmd:sync') switchView('sync');
+        else if (cmd === 'cmd:theme') document.getElementById('btn-theme-toggle')?.click();
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        document.querySelectorAll('.modal:not(.hidden)').forEach((m) => m.classList.add('hidden'));
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        openQuickSwitcher();
+      } else if ((e.ctrlKey || e.metaKey) && e.key === '\\') {
+        e.preventDefault();
+        toggleDesktopSidebar();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        window.ObsEditor.saveCurrent(false);
+      } else if ((e.ctrlKey || e.metaKey) && e.key === '1') {
+        e.preventDefault();
+        switchView('notes');
+      } else if ((e.ctrlKey || e.metaKey) && e.key === '2') {
+        e.preventDefault();
+        switchView('calendar');
+      } else if ((e.ctrlKey || e.metaKey) && e.key === '3') {
+        e.preventDefault();
+        switchView('graph');
+      } else if ((e.ctrlKey || e.metaKey) && e.key === '4') {
+        e.preventDefault();
+        switchView('database');
+      }
+    });
+
+    // Trash Modal
+    const openTrashModal = async () => {
+      const modal = document.getElementById('modal-trash');
+      const list = document.getElementById('trash-list');
+      modal?.classList.remove('hidden');
+      let items = [];
+      try {
+        items = await window.ObsSync.apiFetch('/api/trash');
+      } catch {
+        items = (await window.ObsDB.getMeta('local_trash', [])) || [];
+      }
+      if (!items || items.length === 0) {
+        list.innerHTML = '<div class="muted">Корзина пуста</div>';
+        return;
+      }
+      list.innerHTML = items
+        .map((it) => {
+          const dt = new Date(it.deleted_at).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+          return `
+            <div class="fr-event-row">
+              <div style="min-width:0;overflow:hidden;">
+                <strong>${window.ObsMarkdown.escHtml(it.original_path)}</strong>
+                <div class="muted">${dt} • ${window.ObsMarkdown.escHtml(it.preview || '')}</div>
+              </div>
+              <div class="btn-row" style="margin:0;">
+                <button type="button" class="btn small" data-trash-restore="${it.id}">Восстановить</button>
+                <button type="button" class="btn small danger" data-trash-del="${it.id}">✕</button>
+              </div>
+            </div>`;
+        })
+        .join('');
+    };
+    document.getElementById('btn-open-trash')?.addEventListener('click', openTrashModal);
+    document.getElementById('btn-close-trash-modal')?.addEventListener('click', () => document.getElementById('modal-trash')?.classList.add('hidden'));
+    document.getElementById('btn-close-trash-2')?.addEventListener('click', () => document.getElementById('modal-trash')?.classList.add('hidden'));
+    document.getElementById('btn-empty-trash')?.addEventListener('click', async () => {
+      if (!confirm('Очистить корзину навсегда?')) return;
+      try {
+        await window.ObsSync.apiFetch('/api/trash/empty', { method: 'POST' });
+      } catch {
+        await window.ObsDB.setMeta('local_trash', []);
+      }
+      await openTrashModal();
+    });
+    document.getElementById('trash-list')?.addEventListener('click', async (e) => {
+      const rest = e.target.closest('[data-trash-restore]');
+      if (rest) {
+        const tid = rest.dataset.trashRestore;
+        try {
+          await window.ObsSync.apiFetch('/api/trash/restore', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: tid })
+          });
+          await reloadAll();
+        } catch {
+          const trash = (await window.ObsDB.getMeta('local_trash', [])) || [];
+          const found = trash.find((x) => x.id === tid);
+          if (found) {
+            await createAndOpenNote(found.original_path, found.content || '');
+            await window.ObsDB.setMeta('local_trash', trash.filter((x) => x.id !== tid));
+          }
+        }
+        await openTrashModal();
+        showToast('Заметка восстановлена из корзины');
+        return;
+      }
+      const del = e.target.closest('[data-trash-del]');
+      if (del) {
+        const tid = del.dataset.trashDel;
+        try {
+          await window.ObsSync.apiFetch('/api/trash/delete', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: tid })
+          });
+        } catch {
+          const trash = (await window.ObsDB.getMeta('local_trash', [])) || [];
+          await window.ObsDB.setMeta('local_trash', trash.filter((x) => x.id !== tid));
+        }
+        await openTrashModal();
+      }
+    });
+
+    // PIN Login / Guest Unlock Modal
+    const doPinLogin = async () => {
+      const pin = document.getElementById('login-pin-input')?.value || '';
+      const errEl = document.getElementById('login-pin-err');
+      try {
+        await window.ObsSync.apiFetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pin })
+        });
+        document.getElementById('modal-pin-login')?.classList.add('hidden');
+        document.body.classList.remove('guest-mode');
+        document.getElementById('guest-banner')?.classList.add('hidden');
+        await reloadAll();
+        initSse();
+        showToast('Доступ владельца открыт');
+      } catch (err) {
+        if (errEl) errEl.textContent = err.message || 'Неверный PIN-код';
+      }
+    };
+    document.getElementById('btn-guest-unlock')?.addEventListener('click', () => {
+      document.getElementById('modal-pin-login')?.classList.remove('hidden');
+      document.getElementById('login-pin-input')?.focus();
+    });
+    document.getElementById('btn-close-pin-modal')?.addEventListener('click', () => document.getElementById('modal-pin-login')?.classList.add('hidden'));
+    document.getElementById('btn-submit-pin')?.addEventListener('click', doPinLogin);
+    document.getElementById('login-pin-input')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') doPinLogin();
+    });
+
+    window.addEventListener('online', () => {
+      window.ObsSync.refreshConnectionPill?.();
+      if (window.ObsSync.isServerlessMode?.()) {
+        window.ObsGDrive?.syncNow?.({ quiet: true });
+      } else {
+        window.ObsSync.syncWithServer();
+      }
+    });
+  }
+
+  async function seedStarterServerlessData() {
+    const today = new Date().toISOString().slice(0, 10);
+    const existingFriends = await window.ObsDB.getAllFriends();
+    if (existingFriends.length === 0) {
+      await window.ObsDB.putFriend({
+        id: 'me',
+        name: 'Я (Мои планы)',
+        is_self: true,
+        color: '#8b5cf6',
+        emoji: 'Я',
+        group: 'Личное',
+        work_label: 'Личные события и планы',
+        rules: [],
+        events: [],
+        ics_urls: [],
+        updated_at: Date.now()
+      });
+    }
+
+    const welcomeContent = [
+      '---',
+      'tags: [welcome, guide]',
+      'status: Готово',
+      `date: ${today}`,
+      '---',
+      '',
+      '# Добро пожаловать в Obsidian RS',
+      '',
+      'Вы работаете в автономном облачном режиме (без сервера на ПК). Все заметки и графики друзей сохраняются локально в браузере и синхронизируются с вашим **Google Диском**.',
+      '',
+      '## Быстрый старт',
+      '- [ ] Откройте вкладку **Синхр** и подключите свой **Google Диск** (или GitHub)',
+      `- [ ] Загляните в сегодняшнюю заметку [[Daily/${today}]]`,
+      '- [ ] Добавьте графики работы друзей во вкладке **Календарь**',
+      ''
+    ].join('\n');
+
+    const dailyContent = [
+      '---',
+      'tags: [daily]',
+      `date: ${today}`,
+      'status: План',
+      '---',
+      '',
+      `# План на ${today}`,
+      '',
+      '## Задачи на сегодня',
+      '- [ ] Подключить синхронизацию с Google Диском',
+      ''
+    ].join('\n');
+
+    for (const [path, content] of [
+      ['Добро пожаловать.md', welcomeContent],
+      [`Daily/${today}.md`, dailyContent]
+    ]) {
+      const meta = window.ObsMarkdown.extractLocalMeta(path, content);
+      await window.ObsDB.putNote({ meta, content, backlinks: [], outgoing_links: [] });
+    }
+  }
+
+  async function init() {
+    window.ObsIcons.hydrate();
+    initTheme();
+    registerServiceWorker();
+    await window.ObsDB.loadOfflineMediaCache();
+    const gdCallback = window.ObsGDrive?.consumeRedirectCallback?.() || { handled: false };
+    bindEvents();
+    window.ObsEditor.bindEvents();
+    window.ObsGraph.bindEvents();
+    window.ObsDatabase.bindEvents();
+    window.ObsCalendar.bindEvents();
+    window.ObsSync.bindEvents();
+    window.ObsGDrive?.bindEvents?.();
+
+    const isServerless = await window.ObsSync.detectBackendMode();
+    if (isServerless) {
+      document.body.classList.add('serverless-mode');
+      window.ObsSync.refreshConnectionPill();
+      await reloadFromCache(true);
+
+      if (gdCallback.authorized || (window.ObsGDrive?.isAuthorized?.() && window.ObsGDrive?.loadConfig?.().autoSync)) {
+        await window.ObsGDrive.syncNow({ quiet: !gdCallback.authorized });
+      }
+      if (notesMeta.length === 0) {
+        await seedStarterServerlessData();
+        await reloadFromCache(true);
+      }
+      await window.ObsCalendar.refreshData();
+      await window.ObsSync.refreshPendingBadge();
+      if (gdCallback.error) {
+        showToast(`Вход в Google отменён: ${gdCallback.error}`);
+      }
+      return;
+    }
+
+    // Check auth/share session role on local/tunneled Rust server
+    let role = 'owner';
+    try {
+      const sess = await window.ObsSync.apiFetch('/api/auth/session');
+      role = sess.role || 'owner';
+    } catch {}
+
+    if (role === 'locked') {
+      document.getElementById('modal-pin-login')?.classList.remove('hidden');
+      document.getElementById('login-pin-input')?.focus();
+      return;
+    }
+
+    if (role === 'guest') {
+      document.body.classList.add('guest-mode');
+      document.getElementById('guest-banner')?.classList.remove('hidden');
+      switchView('calendar');
+      initSse();
+      return;
+    }
+
+    await reloadAll();
+    initSse();
+  }
+
+  window.addEventListener('DOMContentLoaded', init);
+
+  return {
+    showToast,
+    switchView,
+    openNote,
+    fetchNoteDoc,
+    createAndOpenNote,
+    createOrOpenWikilink,
+    deleteNote,
+    renameNote,
+    searchByTag,
+    refreshMetadataOnly,
+    reloadAll,
+    reloadFromCache,
+    closeMobileSidebar,
+    getNotesMetaList: () => notesMeta,
+    getNotesDocsMap: () => notesDocsMap,
+    indexDoc: indexDocIntoMap,
+    getAllTags: () => tagsList
+  };
+})();

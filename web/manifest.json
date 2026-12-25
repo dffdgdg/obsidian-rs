@@ -1,0 +1,18 @@
+{
+  "name": "Obsidian RS — Заметки и Календарь друзей",
+  "short_name": "Obsidian RS",
+  "description": "Локальные Markdown-заметки в стиле Obsidian, граф связей и календарь занятости друзей с оффлайн-режимом",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#111218",
+  "theme_color": "#7c3aed",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

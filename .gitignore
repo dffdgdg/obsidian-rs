@@ -1,0 +1,15 @@
+# Build & Rust artifacts
+/target/
+**/*.rs.bk
+*.pdb
+
+# Personal vault data & local runtime secrets (never publish personal notes!)
+/vault/
+.env
+.env.*
+*.key
+*.pem
+
+# OS & editor files
+.DS_Store
+Thumbs.db

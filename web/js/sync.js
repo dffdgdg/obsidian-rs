@@ -1,0 +1,690 @@
+window.ObsSync = (() => {
+  let online = true;
+  let serverlessMode = false;
+  let deferredInstallPrompt = null;
+
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    const btn = document.getElementById('btn-install-pwa');
+    if (btn) btn.style.display = 'inline-flex';
+  });
+
+  function refreshConnectionPill() {
+    const pill = document.getElementById('conn-pill');
+    const dot = document.getElementById('mobile-conn-dot');
+    if (serverlessMode) {
+      const gdOk = window.ObsGDrive?.isAuthorized?.();
+      const ghOk = Boolean(localStorage.getItem('obs_gh_repo') && localStorage.getItem('obs_gh_token'));
+      const isConnected = Boolean(navigator.onLine && (gdOk || ghOk));
+      if (pill) {
+        pill.className = `conn-pill ${isConnected ? 'online' : 'offline'}`;
+        if (!navigator.onLine) pill.textContent = '● Оффлайн (PWA кэш)';
+        else if (gdOk) pill.textContent = '● Google Диск (облако)';
+        else if (ghOk) pill.textContent = '● GitHub (облако)';
+        else pill.textContent = '● Облако (подключите Диск)';
+      }
+      if (dot) dot.className = `conn-dot ${isConnected ? 'online' : 'offline'}`;
+      return;
+    }
+
+    if (pill) {
+      pill.className = `conn-pill ${online ? 'online' : 'offline'}`;
+      pill.textContent = online ? '● Локальный сервер' : '● Оффлайн (PWA кэш)';
+    }
+    if (dot) {
+      dot.className = `conn-dot ${online ? 'online' : 'offline'}`;
+    }
+  }
+
+  function setOnlineState(isOnline) {
+    online = isOnline;
+    refreshConnectionPill();
+  }
+
+  async function detectBackendMode() {
+    try {
+      const ctrl = new AbortController();
+      const tid = setTimeout(() => ctrl.abort(), 1600);
+      const healthUrl = new URL('api/health', window.location.href).toString();
+      const resp = await fetch(healthUrl, { signal: ctrl.signal, cache: 'no-store' });
+      clearTimeout(tid);
+      if (resp.ok) {
+        const txt = (await resp.text()).trim();
+        if (txt === 'ok') {
+          serverlessMode = false;
+          setOnlineState(true);
+          return false;
+        }
+      }
+    } catch {}
+    serverlessMode = true;
+    online = false;
+    refreshConnectionPill();
+    return true;
+  }
+
+  async function apiFetch(url, options = {}) {
+    if (serverlessMode) {
+      throw new OfflineError('Serverless mode');
+    }
+    try {
+      const resp = await fetch(url, options);
+      setOnlineState(true);
+      if (!resp.ok) {
+        let msg = `HTTP ${resp.status}`;
+        try {
+          const j = await resp.json();
+          if (j.message) msg = j.message;
+        } catch {}
+        throw new Error(msg);
+      }
+      const ct = resp.headers.get('content-type') || '';
+      if (ct.includes('application/json')) return await resp.json();
+      return await resp.text();
+    } catch (err) {
+      if (err.name === 'TypeError' || !navigator.onLine) {
+        setOnlineState(false);
+        throw new OfflineError(err.message);
+      }
+      throw err;
+    }
+  }
+
+  class OfflineError extends Error {
+    constructor(msg) {
+      super(msg || 'Offline');
+      this.isOffline = true;
+    }
+  }
+
+  async function refreshPendingBadge() {
+    const [pNotes, pFriends, pAtts] = await Promise.all([
+      window.ObsDB.getPendingNotes(),
+      window.ObsDB.getPendingFriends(),
+      window.ObsDB.getPendingAttachments()
+    ]);
+    const total = pNotes.length + pFriends.length + pAtts.length;
+    const badge = document.getElementById('pending-badge');
+    const qCount = document.getElementById('sync-queue-count');
+    if (badge) {
+      badge.textContent = String(total);
+      badge.classList.toggle('hidden', total === 0);
+    }
+    if (qCount) qCount.textContent = String(total);
+    return total;
+  }
+
+  async function syncWithServer() {
+    const logEl = document.getElementById('sync-status-log');
+    const logs = [];
+    try {
+      // 1) Upload queued offline images first and remap placeholder paths inside queued notes
+      const pendingAtts = await window.ObsDB.getPendingAttachments();
+      const pathRemap = new Map();
+      for (const att of pendingAtts) {
+        try {
+          const blob = await (await fetch(att.dataUrl)).blob();
+          const form = new FormData();
+          form.append('file', blob, att.filename || 'image.png');
+          const res = await apiFetch('/api/attachments', { method: 'POST', body: form });
+          if (res?.path && att.placeholderPath) {
+            pathRemap.set(att.placeholderPath, res.path);
+          }
+          await window.ObsDB.deletePendingAttachment(att.id, att.placeholderPath);
+        } catch (err) {
+          if (err.isOffline) throw err;
+        }
+      }
+      if (pathRemap.size > 0) {
+        logs.push(`Медиафайлы: загружено ${pathRemap.size}`);
+        const curPending = await window.ObsDB.getPendingNotes();
+        for (const ch of curPending) {
+          if (!ch.content) continue;
+          let updatedContent = ch.content;
+          for (const [oldP, newP] of pathRemap.entries()) {
+            updatedContent = updatedContent.split(oldP).join(newP);
+          }
+          if (updatedContent !== ch.content) {
+            ch.content = updatedContent;
+            await window.ObsDB.queueNoteChange(ch);
+          }
+        }
+      }
+
+      const pendingNotes = await window.ObsDB.getPendingNotes();
+      if (pendingNotes.length > 0) {
+        const res = await apiFetch('/api/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ changes: pendingNotes })
+        });
+        await window.ObsDB.clearPendingNotes();
+        await window.ObsDB.replaceAllNotes(res.notes || []);
+        logs.push(`Заметки: применено ${res.applied.length}, удалено ${res.deleted.length}, конфликтов ${res.conflicts.length}`);
+        if (res.conflicts.length > 0) {
+          for (const c of res.conflicts) {
+            logs.push(`⚠️ Конфликт: ${c.original_path} -> сохранена копия ${c.conflict_path}`);
+          }
+        }
+      } else {
+        const allDocs = await apiFetch('/api/notes/all');
+        await window.ObsDB.replaceAllNotes(allDocs);
+        logs.push(`Загружено заметок с сервера: ${allDocs.length}`);
+      }
+
+      const pendingFriends = await window.ObsDB.getPendingFriends();
+      for (const op of pendingFriends) {
+        if (op.deleted) {
+          await apiFetch(`/api/friends/${encodeURIComponent(op.id)}`, { method: 'DELETE' }).catch(() => {});
+        } else if (op.friend) {
+          await apiFetch('/api/friends', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(op.friend)
+          });
+        }
+      }
+      if (pendingFriends.length > 0) {
+        await window.ObsDB.clearPendingFriends();
+        logs.push(`Друзья: отправлено изменений ${pendingFriends.length}`);
+      }
+
+      const freshFriends = await apiFetch('/api/friends');
+      await window.ObsDB.replaceAllFriends(freshFriends);
+      logs.push(`Календарь: загружено профилей ${freshFriends.length}`);
+
+      await refreshPendingBadge();
+      if (pathRemap.size > 0) {
+        await window.ObsApp?.reloadAll();
+      }
+      if (logEl) {
+        logEl.textContent = logs.join('\n');
+        logEl.classList.remove('hidden');
+      }
+      window.ObsApp?.showToast('Синхронизация завершена');
+      return true;
+    } catch (err) {
+      if (logEl) {
+        logEl.textContent = `Ошибка синхронизации: ${err.message}`;
+        logEl.classList.remove('hidden');
+      }
+      window.ObsApp?.showToast('Сервер недоступен — изменения сохранены в оффлайн-очереди');
+      return false;
+    }
+  }
+
+  // --- Direct GitHub REST API Sync (for serverless phone sync) ---
+  function loadGhConfig() {
+    return {
+      repo: localStorage.getItem('obs_gh_repo') || '',
+      branch: localStorage.getItem('obs_gh_branch') || 'main',
+      token: localStorage.getItem('obs_gh_token') || ''
+    };
+  }
+
+  function saveGhConfig(repo, branch, token) {
+    localStorage.setItem('obs_gh_repo', repo.trim());
+    localStorage.setItem('obs_gh_branch', branch.trim() || 'main');
+    localStorage.setItem('obs_gh_token', token.trim());
+  }
+
+  function utf8ToBase64(str) {
+    const bytes = new TextEncoder().encode(str);
+    let bin = '';
+    for (const b of bytes) bin += String.fromCharCode(b);
+    return btoa(bin);
+  }
+
+  function base64ToUtf8(b64) {
+    const bin = atob(b64.replace(/\n/g, ''));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  }
+
+  async function ghRequest(path, cfg, options = {}) {
+    const resp = await fetch(`https://api.github.com/repos/${cfg.repo}${path}`, {
+      ...options,
+      headers: {
+        Accept: 'application/vnd.github+json',
+        Authorization: `Bearer ${cfg.token}`,
+        'Content-Type': 'application/json',
+        ...(options.headers || {})
+      }
+    });
+    if (!resp.ok) {
+      const txt = await resp.text();
+      throw new Error(`GitHub API ${resp.status}: ${txt.slice(0, 180)}`);
+    }
+    return resp.json();
+  }
+
+  async function pullFromGitHub() {
+    const cfg = loadGhConfig();
+    const logEl = document.getElementById('gh-log-box');
+    if (!cfg.repo || !cfg.token) {
+      window.ObsApp?.showToast('Укажите owner/repo и GitHub Token');
+      return;
+    }
+    try {
+      const ref = await ghRequest(`/git/ref/heads/${encodeURIComponent(cfg.branch)}`, cfg);
+      const commitSha = ref.object.sha;
+      const commit = await ghRequest(`/git/commits/${commitSha}`, cfg);
+      const tree = await ghRequest(`/git/trees/${commit.tree.sha}?recursive=1`, cfg);
+
+      const mdBlobs = (tree.tree || []).filter(
+        (t) => t.type === 'blob' && t.path.endsWith('.md') && !t.path.startsWith('.git/')
+      );
+      const friendBlobs = (tree.tree || []).filter(
+        (t) => t.type === 'blob' && t.path.startsWith('.obsidian-rust/friends/') && t.path.endsWith('.json')
+      );
+
+      const loadedNotes = [];
+      for (const item of mdBlobs) {
+        const blob = await ghRequest(`/git/blobs/${item.sha}`, cfg);
+        const content = base64ToUtf8(blob.content);
+        loadedNotes.push({
+          meta: window.ObsMarkdown.extractLocalMeta(item.path, content),
+          content,
+          backlinks: [],
+          outgoing_links: []
+        });
+      }
+      await window.ObsDB.replaceAllNotes(loadedNotes);
+
+      const loadedFriends = [];
+      for (const item of friendBlobs) {
+        const blob = await ghRequest(`/git/blobs/${item.sha}`, cfg);
+        try {
+          loadedFriends.push(JSON.parse(base64ToUtf8(blob.content)));
+        } catch {}
+      }
+      if (loadedFriends.length > 0) {
+        await window.ObsDB.replaceAllFriends(loadedFriends);
+      }
+
+      if (logEl) {
+        logEl.textContent = `Скачано с GitHub (${cfg.repo}@${cfg.branch}): ${loadedNotes.length} заметок, ${loadedFriends.length} друзей.`;
+        logEl.classList.remove('hidden');
+      }
+      await window.ObsApp?.reloadFromCache();
+      window.ObsApp?.showToast('Хранилище скачано с GitHub');
+    } catch (err) {
+      if (logEl) {
+        logEl.textContent = `Ошибка GitHub Pull: ${err.message}`;
+        logEl.classList.remove('hidden');
+      }
+    }
+  }
+
+  async function pushToGitHub() {
+    const cfg = loadGhConfig();
+    const logEl = document.getElementById('gh-log-box');
+    if (!cfg.repo || !cfg.token) {
+      window.ObsApp?.showToast('Укажите owner/repo и GitHub Token');
+      return;
+    }
+    try {
+      const notes = await window.ObsDB.getAllNotes();
+      const friends = await window.ObsDB.getAllFriends();
+
+      const files = [];
+      for (const n of notes) {
+        files.push({ path: n.path, content: n.content });
+      }
+      for (const f of friends) {
+        files.push({
+          path: `.obsidian-rust/friends/${f.id}.json`,
+          content: JSON.stringify(f, null, 2)
+        });
+      }
+
+      let pushed = 0;
+      for (const file of files) {
+        let sha = undefined;
+        try {
+          const existing = await ghRequest(
+            `/contents/${file.path.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(cfg.branch)}`,
+            cfg
+          );
+          sha = existing.sha;
+          if (existing.content && base64ToUtf8(existing.content) === file.content) {
+            continue; // unchanged
+          }
+        } catch {
+          // new file
+        }
+        await ghRequest(
+          `/contents/${file.path.split('/').map(encodeURIComponent).join('/')}`,
+          cfg,
+          {
+            method: 'PUT',
+            body: JSON.stringify({
+              message: `Sync ${file.path} from Obsidian RS PWA`,
+              content: utf8ToBase64(file.content),
+              branch: cfg.branch,
+              ...(sha ? { sha } : {})
+            })
+          }
+        );
+        pushed++;
+      }
+
+      if (logEl) {
+        logEl.textContent = `Отправлено в GitHub (${cfg.repo}@${cfg.branch}): обновлено файлов ${pushed} (всего проверено ${files.length}).`;
+        logEl.classList.remove('hidden');
+      }
+      window.ObsApp?.showToast(`Отправлено файлов в GitHub: ${pushed}`);
+    } catch (err) {
+      if (logEl) {
+        logEl.textContent = `Ошибка GitHub Push: ${err.message}`;
+        logEl.classList.remove('hidden');
+      }
+    }
+  }
+
+  async function refreshTunnelStatus() {
+    const box = document.getElementById('cf-status-box');
+    const urlBox = document.getElementById('cf-url-box');
+    const qrBox = document.getElementById('cf-qr-box');
+    const btnStart = document.getElementById('btn-cf-start');
+    const btnStop = document.getElementById('btn-cf-stop');
+    const modeSel = document.getElementById('cf-share-mode');
+    const pinInp = document.getElementById('cf-pin');
+    if (!box) return;
+
+    try {
+      const st = await apiFetch('/api/tunnel/status');
+      if (!st.cloudflared_available) {
+        box.innerHTML = '<span class="muted">cloudflared не найден на ПК сервере.</span>';
+        btnStart?.classList.add('hidden');
+        btnStop?.classList.add('hidden');
+        return;
+      }
+      if (modeSel && st.share_mode) modeSel.value = st.share_mode;
+      if (pinInp && st.owner_pin && !pinInp.value) pinInp.value = st.owner_pin;
+
+      if (st.running) {
+        btnStart?.classList.add('hidden');
+        btnStop?.classList.remove('hidden');
+        if (st.public_url) {
+          box.innerHTML = `<span class="status-badge free"><span class="status-dot"></span> Туннель активен</span> ${
+            st.owner_pin ? `&nbsp;|&nbsp; PIN владельца: <code>${st.owner_pin}</code>` : ''
+          }`;
+          if (urlBox) {
+            urlBox.innerHTML = `<a href="${st.public_url}" target="_blank" style="color:var(--accent);word-break:break-all;">${st.public_url}</a> <button type="button" class="btn small" id="btn-cf-copy">Копировать</button>`;
+            urlBox.classList.remove('hidden');
+          }
+          if (qrBox && st.qr_svg) {
+            qrBox.innerHTML = st.qr_svg;
+            qrBox.classList.remove('hidden');
+          }
+        } else {
+          box.innerHTML = '<span class="status-badge tentative">Запуск туннеля... Получаем URL...</span>';
+          setTimeout(refreshTunnelStatus, 1500);
+        }
+      } else {
+        btnStart?.classList.remove('hidden');
+        btnStop?.classList.add('hidden');
+        urlBox?.classList.add('hidden');
+        qrBox?.classList.add('hidden');
+        box.innerHTML = `<span class="muted">cloudflared готов. Туннель выключен.</span>${
+          st.owner_pin ? ` PIN: <code>${st.owner_pin}</code>` : ''
+        }`;
+      }
+    } catch {
+      box.innerHTML = '<span class="muted">Управление туннелем доступно при работе с ПК-сервером.</span>';
+    }
+  }
+
+  async function initSyncView() {
+    const redirHint = document.getElementById('gd-redirect-hint');
+    if (redirHint) {
+      redirHint.textContent = window.location.origin + window.location.pathname;
+    }
+    document.getElementById('serverless-banner')?.classList.toggle('hidden', !serverlessMode);
+    window.ObsGDrive?.renderDriveUi?.();
+
+    if (!serverlessMode) {
+      // Load server app info & QR
+      try {
+        const info = await apiFetch('/api/info');
+        const qrBox = document.getElementById('qr-box');
+        const urlsEl = document.getElementById('lan-urls-list');
+        if (qrBox && info.qr_svg) qrBox.innerHTML = info.qr_svg;
+        if (urlsEl && info.urls) {
+          urlsEl.innerHTML = info.urls
+            .map((u) => `<a href="${u}" target="_blank" style="color:var(--accent)">${u}</a>`)
+            .join('');
+        }
+      } catch {
+        const qrBox = document.getElementById('qr-box');
+        if (qrBox) qrBox.innerHTML = '<span class="muted">Сервер ПК сейчас не запущен (оффлайн-режим).</span>';
+      }
+
+      await refreshTunnelStatus();
+      await refreshGitStatus();
+    }
+    await refreshPendingBadge();
+
+    const gh = loadGhConfig();
+    const rEl = document.getElementById('gh-repo');
+    const bEl = document.getElementById('gh-branch');
+    const tEl = document.getElementById('gh-token');
+    if (rEl) rEl.value = gh.repo;
+    if (bEl) bEl.value = gh.branch;
+    if (tEl) tEl.value = gh.token;
+  }
+
+  async function refreshGitStatus() {
+    const box = document.getElementById('git-status-box');
+    if (!box) return;
+    try {
+      const st = await apiFetch('/api/git/status');
+      if (!st.git_available) {
+        box.innerHTML = '<span class="muted">Git не найден на ПК сервере.</span>';
+        return;
+      }
+      if (!st.is_repo) {
+        box.innerHTML = '<span class="muted">Папка Vault ещё не инициализирована как Git-репозиторий.</span>';
+        return;
+      }
+      box.innerHTML = `
+        <div><strong>Ветка:</strong> ${st.branch || '—'} &nbsp; | &nbsp; <strong>Remote:</strong> ${st.remote_url || 'не задан'}</div>
+        <div><strong>Последний коммит:</strong> ${st.last_commit || 'нет'}</div>
+        <div><strong>Изменённых файлов:</strong> ${st.changed_files.length} ${st.ahead || st.behind ? `(↑${st.ahead} ↓${st.behind})` : ''}</div>
+      `;
+    } catch {
+      box.innerHTML = '<span class="muted">Статус Git доступен при подключении к серверу ПК.</span>';
+    }
+  }
+
+  function bindEvents() {
+    document.getElementById('btn-cf-start')?.addEventListener('click', async () => {
+      const mode = document.getElementById('cf-share-mode')?.value || 'guest_calendar';
+      const pin = document.getElementById('cf-pin')?.value || '';
+      try {
+        await apiFetch('/api/tunnel/start', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ share_mode: mode, pin: pin || null })
+        });
+        await refreshTunnelStatus();
+        window.ObsApp?.showToast('Cloudflare Tunnel запущен');
+      } catch (err) {
+        window.ObsApp?.showToast(`Ошибка туннеля: ${err.message}`);
+      }
+    });
+
+    document.getElementById('btn-cf-stop')?.addEventListener('click', async () => {
+      try {
+        await apiFetch('/api/tunnel/stop', { method: 'POST' });
+        await refreshTunnelStatus();
+        window.ObsApp?.showToast('Туннель остановлен');
+      } catch (err) {
+        window.ObsApp?.showToast(err.message);
+      }
+    });
+
+    document.getElementById('btn-cf-save-access')?.addEventListener('click', async () => {
+      const mode = document.getElementById('cf-share-mode')?.value || 'guest_calendar';
+      const pin = document.getElementById('cf-pin')?.value || '';
+      try {
+        await apiFetch('/api/tunnel/access', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ share_mode: mode, pin: pin || null })
+        });
+        await refreshTunnelStatus();
+        window.ObsApp?.showToast('Настройки доступа применены');
+      } catch (err) {
+        window.ObsApp?.showToast(err.message);
+      }
+    });
+
+    document.getElementById('cf-url-box')?.addEventListener('click', (e) => {
+      if (e.target.id === 'btn-cf-copy') {
+        const a = document.querySelector('#cf-url-box a');
+        if (a) {
+          navigator.clipboard?.writeText(a.href);
+          window.ObsApp?.showToast('Ссылка скопирована');
+        }
+      }
+    });
+
+    document.getElementById('btn-sync-now')?.addEventListener('click', async () => {
+      if (serverlessMode) {
+        await window.ObsGDrive?.syncNow({ quiet: false });
+        return;
+      }
+      const ok = await syncWithServer();
+      if (ok) await window.ObsApp?.reloadAll();
+    });
+
+    document.getElementById('btn-retry-pc-server')?.addEventListener('click', async () => {
+      const isSrvless = await detectBackendMode();
+      if (!isSrvless) {
+        document.body.classList.remove('serverless-mode');
+        document.getElementById('serverless-banner')?.classList.add('hidden');
+        await window.ObsApp?.reloadAll();
+        await initSyncView();
+        window.ObsApp?.showToast('Подключён локальный сервер ПК');
+      } else {
+        window.ObsApp?.showToast('Локальный сервер недоступен — продолжаем в облачном режиме');
+      }
+    });
+
+    document.getElementById('btn-install-pwa')?.addEventListener('click', async () => {
+      if (!deferredInstallPrompt) return;
+      deferredInstallPrompt.prompt();
+      await deferredInstallPrompt.userChoice;
+      deferredInstallPrompt = null;
+    });
+
+    document.getElementById('btn-git-init')?.addEventListener('click', async () => {
+      const remote = document.getElementById('git-remote-input').value;
+      const logEl = document.getElementById('git-log-box');
+      try {
+        const res = await apiFetch('/api/git/init', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ remote_url: remote || null })
+        });
+        logEl.textContent = res.log || 'Git инициализирован.';
+        logEl.classList.remove('hidden');
+        await refreshGitStatus();
+      } catch (err) {
+        logEl.textContent = err.message;
+        logEl.classList.remove('hidden');
+      }
+    });
+
+    document.getElementById('btn-git-sync')?.addEventListener('click', async () => {
+      const message = document.getElementById('git-commit-msg').value;
+      const logEl = document.getElementById('git-log-box');
+      try {
+        const res = await apiFetch('/api/git/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: message || null, pull: true, push: true })
+        });
+        logEl.textContent = res.log || 'Готово';
+        logEl.classList.remove('hidden');
+        await refreshGitStatus();
+        await window.ObsApp?.reloadAll();
+      } catch (err) {
+        logEl.textContent = err.message;
+        logEl.classList.remove('hidden');
+      }
+    });
+
+    document.getElementById('btn-gh-save')?.addEventListener('click', () => {
+      saveGhConfig(
+        document.getElementById('gh-repo').value,
+        document.getElementById('gh-branch').value,
+        document.getElementById('gh-token').value
+      );
+      window.ObsApp?.showToast('Настройки GitHub сохранены в браузере');
+    });
+    document.getElementById('btn-gh-pull')?.addEventListener('click', pullFromGitHub);
+    document.getElementById('btn-gh-push')?.addEventListener('click', pushToGitHub);
+
+    document.getElementById('btn-export-bundle')?.addEventListener('click', async () => {
+      const notes = await window.ObsDB.getAllNotes();
+      const friends = await window.ObsDB.getAllFriends();
+      const payload = JSON.stringify({ exported_at: new Date().toISOString(), notes, friends }, null, 2);
+      const blob = new Blob([payload], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `obsidian-rs-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+    });
+
+    document.getElementById('import-bundle-input')?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const data = JSON.parse(await file.text());
+        if (Array.isArray(data.notes)) {
+          for (const n of data.notes) {
+            await window.ObsDB.putNote(n);
+            await window.ObsDB.queueNoteChange({
+              path: n.path,
+              content: n.content,
+              deleted: false,
+              base_hash: null,
+              client_updated_at: Date.now()
+            });
+          }
+        }
+        if (Array.isArray(data.friends)) {
+          for (const f of data.friends) {
+            await window.ObsDB.putFriend(f);
+            await window.ObsDB.queueFriendOp({ id: f.id, friend: f, deleted: false });
+          }
+        }
+        await refreshPendingBadge();
+        await window.ObsApp?.reloadFromCache();
+        window.ObsApp?.showToast('Бэкап импортирован! Нажмите «Синхронизировать», если сервер включён.');
+      } catch (err) {
+        window.ObsApp?.showToast(`Ошибка импорта: ${err.message}`);
+      }
+      e.target.value = '';
+    });
+  }
+
+  return {
+    apiFetch,
+    OfflineError,
+    isOnline: () => online,
+    isServerlessMode: () => serverlessMode,
+    detectBackendMode,
+    refreshConnectionPill,
+    setOnlineState,
+    refreshPendingBadge,
+    syncWithServer,
+    initSyncView,
+    bindEvents
+  };
+})();

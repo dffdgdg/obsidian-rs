@@ -1,0 +1,1610 @@
+window.ObsBlocks = (() => {
+  let docState = { propOrder: [], props: {}, blocks: [] };
+  let activeBlockId = null;
+  let onChangeCallback = null;
+  let slashState = { open: false, blockId: null, query: '', slashStart: 0, selectedIdx: 0 };
+  let acState = { open: false, blockId: null, type: null, startIdx: 0, items: [], selectedIdx: 0 };
+  let blockMenuId = null;
+  let dragSrcId = null;
+  let containerEl = null;
+
+  const SLASH_COMMANDS = [
+    { id: 'paragraph', icon: 'type', label: 'Текст', desc: 'Обычный абзац', kw: 'text p абзац' },
+    { id: 'h1', icon: 'heading1', label: 'Заголовок 1', desc: 'Крупный раздел (#)', kw: 'h1 heading заголовок 1' },
+    { id: 'h2', icon: 'heading2', label: 'Заголовок 2', desc: 'Средний раздел (##)', kw: 'h2 heading заголовок 2' },
+    { id: 'h3', icon: 'heading3', label: 'Заголовок 3', desc: 'Подзаголовок (###)', kw: 'h3 heading заголовок 3' },
+    { id: 'todo', icon: 'checkSquare', label: 'Список задач', desc: 'Чекбокс - [ ]', kw: 'todo task чекбокс задача' },
+    { id: 'bullet', icon: 'list', label: 'Маркированный список', desc: 'Пункты с точками', kw: 'bullet ul список' },
+    { id: 'numbered', icon: 'listOrdered', label: 'Нумерованный список', desc: '1. 2. 3.', kw: 'numbered ol номер' },
+    { id: 'toggle', icon: 'toggleRight', label: 'Сворачиваемый блок', desc: 'Toggle / спойлер как в Notion', kw: 'toggle details спойлер скрытый' },
+    { id: 'callout', icon: 'alertCircle', label: 'Выноска (Callout)', desc: 'Подсвеченная заметка или совет', kw: 'callout note tip выноска' },
+    { id: 'quote', icon: 'quote', label: 'Цитата', desc: 'Блок цитаты (>)', kw: 'quote цитата' },
+    { id: 'code', icon: 'code', label: 'Блок кода', desc: 'Фрагмент кода с подсветкой', kw: 'code snippet код' },
+    { id: 'table', icon: 'table', label: 'Таблица', desc: 'Интерактивная сетка', kw: 'table таблица' },
+    { id: 'columns', icon: 'columns', label: '2 колонки', desc: 'Две колонки текста рядом', kw: 'columns split колонки' },
+    { id: 'divider', icon: 'minus', label: 'Разделитель', desc: 'Горизонтальная линия', kw: 'divider hr линия' },
+    { id: 'wikilink', icon: 'link2', label: 'Ссылка на заметку [[ ]]', desc: 'Связать с другой заметкой', kw: 'link wikilink ссылка' },
+    { id: 'transclude', icon: 'fileText', label: 'Встроить заметку ![[ ]]', desc: 'Показать содержимое заметки внутри', kw: 'embed transclude встроить превью' },
+    { id: 'today', icon: 'calendar', label: 'Сегодняшняя дата', desc: 'Вставить YYYY-MM-DD', kw: 'date today дата сегодня' }
+  ];
+
+  function uid() {
+    return 'b_' + Math.random().toString(36).slice(2, 10);
+  }
+
+  function makeBlock(type, extra = {}) {
+    return {
+      id: uid(),
+      type,
+      text: '',
+      checked: false,
+      indent: 0,
+      kind: 'note',
+      title: '',
+      lang: '',
+      summary: 'Подробнее',
+      open: true,
+      rows: [
+        ['Колонка 1', 'Колонка 2'],
+        ['', '']
+      ],
+      src: '',
+      alt: '',
+      colLeft: '',
+      colRight: '',
+      ...extra
+    };
+  }
+
+  // --- Markdown <-> Blocks Parser / Serializer ---
+  function parseMarkdownToDoc(raw) {
+    const norm = (raw || '').replace(/\r\n/g, '\n');
+    const lines = norm.split('\n');
+    const propOrder = [];
+    const props = {};
+    let idx = 0;
+
+    if (lines[0]?.trim() === '---') {
+      let endIdx = -1;
+      for (let i = 1; i < lines.length; i++) {
+        const t = lines[i].trim();
+        if (t === '---' || t === '...') {
+          endIdx = i;
+          break;
+        }
+      }
+      if (endIdx !== -1) {
+        let listKey = null;
+        for (let i = 1; i < endIdx; i++) {
+          const line = lines[i];
+          const t = line.trim();
+          if (!t || t.startsWith('#')) continue;
+          if (t.startsWith('- ') && listKey) {
+            props[listKey].push(t.slice(2).trim());
+            continue;
+          }
+          listKey = null;
+          const col = line.indexOf(':');
+          if (col > 0) {
+            const key = line.slice(0, col).trim();
+            const val = line.slice(col + 1).trim();
+            if (!propOrder.includes(key)) propOrder.push(key);
+            if (!val) {
+              listKey = key;
+              props[key] = [];
+            } else if (val.startsWith('[') && val.endsWith(']')) {
+              props[key] = val
+                .slice(1, -1)
+                .split(',')
+                .map((x) => x.trim())
+                .filter(Boolean);
+            } else {
+              props[key] = val.replace(/^["']|["']$/g, '');
+            }
+          }
+        }
+        idx = endIdx + 1;
+        while (idx < lines.length && !lines[idx].trim()) idx++;
+      }
+    }
+
+    const blocks = [];
+    while (idx < lines.length) {
+      const line = lines[idx];
+      const trimmed = line.trim();
+
+      if (!trimmed) {
+        idx++;
+        continue;
+      }
+
+      // Fenced code block
+      if (trimmed.startsWith('```') || trimmed.startsWith('~~~')) {
+        const fence = trimmed.slice(0, 3);
+        const lang = trimmed.slice(3).trim();
+        idx++;
+        const codeLines = [];
+        while (idx < lines.length && !lines[idx].trim().startsWith(fence)) {
+          codeLines.push(lines[idx]);
+          idx++;
+        }
+        idx++;
+        blocks.push(makeBlock('code', { lang, text: codeLines.join('\n') }));
+        continue;
+      }
+
+      // Toggle <details>
+      if (trimmed.startsWith('<details')) {
+        const isOpen = trimmed.includes('open');
+        idx++;
+        let summary = 'Подробнее';
+        const bodyLines = [];
+        while (idx < lines.length && !lines[idx].trim().startsWith('</details>')) {
+          const inner = lines[idx].trim();
+          const sumMatch = inner.match(/^<summary>(.*)<\/summary>$/);
+          if (sumMatch) {
+            summary = sumMatch[1];
+          } else {
+            bodyLines.push(lines[idx]);
+          }
+          idx++;
+        }
+        idx++;
+        blocks.push(makeBlock('toggle', { summary, text: bodyLines.join('\n').trim(), open: isOpen }));
+        continue;
+      }
+
+      // Multi-column :::columns ... :::col ... :::
+      if (trimmed === ':::columns') {
+        idx++;
+        const cols = [[]];
+        while (idx < lines.length && lines[idx].trim() !== ':::') {
+          if (lines[idx].trim() === ':::col') cols.push([]);
+          else cols[cols.length - 1].push(lines[idx]);
+          idx++;
+        }
+        idx++;
+        blocks.push(
+          makeBlock('columns', {
+            colLeft: (cols[0] || []).join('\n').trim(),
+            colRight: (cols[1] || []).join('\n').trim()
+          })
+        );
+        continue;
+      }
+
+      // Divider
+      if (/^([-*_])\1{2,}$/.test(trimmed)) {
+        blocks.push(makeBlock('divider'));
+        idx++;
+        continue;
+      }
+
+      // Headings
+      const hM = line.match(/^(#{1,3})\s+(.*)$/);
+      if (hM) {
+        const level = hM[1].length;
+        blocks.push(makeBlock(`h${level}`, { text: hM[2].trim() }));
+        idx++;
+        continue;
+      }
+      const h4M = line.match(/^#{4,6}\s+(.*)$/);
+      if (h4M) {
+        blocks.push(makeBlock('h3', { text: h4M[1].trim() }));
+        idx++;
+        continue;
+      }
+
+      // Image standalone line
+      const imgM = trimmed.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
+      if (imgM) {
+        blocks.push(makeBlock('image', { alt: imgM[1], src: imgM[2] }));
+        idx++;
+        continue;
+      }
+
+      // Callout or Quote
+      if (trimmed.startsWith('>')) {
+        const callM = trimmed.match(/^>\s*\[!([a-zA-Z]+)\]\s*(.*)$/);
+        if (callM) {
+          const kind = callM[1].toLowerCase();
+          const title = callM[2] || '';
+          idx++;
+          const body = [];
+          while (idx < lines.length && lines[idx].trim().startsWith('>')) {
+            body.push(lines[idx].trim().replace(/^>\s?/, ''));
+            idx++;
+          }
+          blocks.push(makeBlock('callout', { kind, title, text: body.join('\n') }));
+          continue;
+        }
+        const qLines = [];
+        while (idx < lines.length && lines[idx].trim().startsWith('>')) {
+          qLines.push(lines[idx].trim().replace(/^>\s?/, ''));
+          idx++;
+        }
+        blocks.push(makeBlock('quote', { text: qLines.join('\n') }));
+        continue;
+      }
+
+      // Table
+      if (
+        line.includes('|') &&
+        idx + 1 < lines.length &&
+        /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[idx + 1])
+      ) {
+        const parseRow = (r) =>
+          r
+            .trim()
+            .replace(/^\|/, '')
+            .replace(/\|$/, '')
+            .split('|')
+            .map((c) => c.trim());
+        const rows = [parseRow(line)];
+        idx += 2;
+        while (idx < lines.length && lines[idx].includes('|') && lines[idx].trim()) {
+          rows.push(parseRow(lines[idx]));
+          idx++;
+        }
+        blocks.push(makeBlock('table', { rows }));
+        continue;
+      }
+
+      // Todo / Bullet / Numbered list item (one block per list item for Notion drag/reorder/checkboxes)
+      const todoM = line.match(/^(\s*)[-*+]\s+\[([ xX])\]\s*(.*)$/);
+      if (todoM) {
+        const indent = Math.min(4, Math.floor(todoM[1].length / 2));
+        blocks.push(makeBlock('todo', { checked: todoM[2] !== ' ', indent, text: todoM[3] }));
+        idx++;
+        continue;
+      }
+      const ulM = line.match(/^(\s*)[-*+]\s+(.*)$/);
+      if (ulM) {
+        const indent = Math.min(4, Math.floor(ulM[1].length / 2));
+        blocks.push(makeBlock('bullet', { indent, text: ulM[2] }));
+        idx++;
+        continue;
+      }
+      const olM = line.match(/^(\s*)\d+[.)]\s+(.*)$/);
+      if (olM) {
+        const indent = Math.min(4, Math.floor(olM[1].length / 2));
+        blocks.push(makeBlock('numbered', { indent, text: olM[2] }));
+        idx++;
+        continue;
+      }
+
+      // Paragraph
+      const pLines = [];
+      while (
+        idx < lines.length &&
+        lines[idx].trim() &&
+        !/^(#{1,6}\s|```|~~~|:::columns|>|<details|[-*_]{3,}$|\s*(?:[-*+]|\d+[.)])\s+|!\[[^\]]*\]\([^)]+\)$)/.test(
+          lines[idx]
+        ) &&
+        !(
+          lines[idx].includes('|') &&
+          idx + 1 < lines.length &&
+          /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[idx + 1])
+        )
+      ) {
+        pLines.push(lines[idx]);
+        idx++;
+      }
+      blocks.push(makeBlock('paragraph', { text: pLines.join('\n') }));
+    }
+
+    if (blocks.length === 0) {
+      blocks.push(makeBlock('paragraph', { text: '' }));
+    }
+
+    return { propOrder, props, blocks };
+  }
+
+  function serializeDocToMarkdown(doc) {
+    const out = [];
+
+    if (doc.propOrder.length > 0) {
+      out.push('---');
+      for (const k of doc.propOrder) {
+        if (!(k in doc.props)) continue;
+        const v = doc.props[k];
+        if (Array.isArray(v)) {
+          out.push(`${k}: [${v.join(', ')}]`);
+        } else {
+          out.push(`${k}: ${v}`);
+        }
+      }
+      out.push('---');
+      out.push('');
+    }
+
+    const listTypes = new Set(['todo', 'bullet', 'numbered']);
+    let olCounterByIndent = {};
+
+    for (let i = 0; i < doc.blocks.length; i++) {
+      const b = doc.blocks[i];
+      const prev = i > 0 ? doc.blocks[i - 1] : null;
+      const isList = listTypes.has(b.type);
+      const prevIsList = prev && listTypes.has(prev.type);
+
+      if (i > 0 && !(isList && prevIsList && prev.type === b.type)) {
+        out.push('');
+      }
+      if (b.type !== 'numbered') olCounterByIndent = {};
+
+      const pad = '  '.repeat(b.indent || 0);
+      switch (b.type) {
+        case 'h1':
+          out.push(`# ${b.text}`);
+          break;
+        case 'h2':
+          out.push(`## ${b.text}`);
+          break;
+        case 'h3':
+          out.push(`### ${b.text}`);
+          break;
+        case 'todo':
+          out.push(`${pad}- [${b.checked ? 'x' : ' '}] ${b.text}`);
+          break;
+        case 'bullet':
+          out.push(`${pad}- ${b.text}`);
+          break;
+        case 'numbered': {
+          const ind = b.indent || 0;
+          olCounterByIndent[ind] = (olCounterByIndent[ind] || 0) + 1;
+          out.push(`${pad}${olCounterByIndent[ind]}. ${b.text}`);
+          break;
+        }
+        case 'quote':
+          out.push(
+            (b.text || '')
+              .split('\n')
+              .map((l) => `> ${l}`)
+              .join('\n')
+          );
+          break;
+        case 'callout': {
+          const titlePart = b.title ? ` ${b.title}` : '';
+          out.push(`> [!${b.kind || 'note'}]${titlePart}`);
+          for (const l of (b.text || '').split('\n')) {
+            out.push(`> ${l}`);
+          }
+          break;
+        }
+        case 'toggle':
+          out.push(`<details${b.open ? ' open' : ''}>`);
+          out.push(`<summary>${b.summary || 'Подробнее'}</summary>`);
+          out.push('');
+          out.push(b.text || '');
+          out.push('</details>');
+          break;
+        case 'code':
+          out.push(`\`\`\`${b.lang || ''}`);
+          out.push(b.text || '');
+          out.push('```');
+          break;
+        case 'table': {
+          const rows = b.rows && b.rows.length ? b.rows : [['Колонка 1', 'Колонка 2']];
+          const cols = Math.max(...rows.map((r) => r.length), 1);
+          const fmtRow = (r) =>
+            `| ${Array.from({ length: cols }, (_, c) => (r[c] || '').replace(/\|/g, '\\|')).join(' | ')} |`;
+          out.push(fmtRow(rows[0]));
+          out.push(`| ${Array.from({ length: cols }, () => '---').join(' | ')} |`);
+          for (let r = 1; r < rows.length; r++) {
+            out.push(fmtRow(rows[r]));
+          }
+          break;
+        }
+        case 'image':
+          out.push(`![${b.alt || 'image'}](${b.src || ''})`);
+          break;
+        case 'columns':
+          out.push(':::columns');
+          out.push(b.colLeft || '');
+          out.push(':::col');
+          out.push(b.colRight || '');
+          out.push(':::');
+          break;
+        case 'divider':
+          out.push('---');
+          break;
+        default:
+          out.push(b.text || '');
+      }
+    }
+
+    return out.join('\n') + '\n';
+  }
+
+  // --- Inline Rich Rendering for Unfocused Text Blocks ---
+  function renderInlineHtml(text) {
+    if (!text) return '<span class="blk-placeholder">Нажмите, чтобы писать, или введите / для команд...</span>';
+    const esc = window.ObsMarkdown.escHtml;
+    const existingSet = new Set();
+    for (const n of window.ObsApp?.getNotesMetaList() || []) {
+      existingSet.add(n.path.replace(/\.md$/i, '').toLowerCase());
+      existingSet.add(n.title.toLowerCase());
+      for (const a of n.aliases || []) existingSet.add(a.toLowerCase());
+    }
+
+    const trimmed = text.trim();
+    const transM = trimmed.match(/^!\[\[([^\[\]\n]+?)\]\]$/);
+    if (transM) {
+      const targetRaw = transM[1].split('|')[0].split('#')[0].trim();
+      if (!/\.(png|jpe?g|gif|webp|svg)$/i.test(targetRaw)) {
+        const docsMap = window.ObsApp?.getNotesDocsMap?.();
+        const normKey = targetRaw.replace(/\\/g, '/').replace(/\.md$/i, '').toLowerCase();
+        const targetDoc = docsMap?.get(normKey);
+        if (targetDoc && targetDoc.content) {
+          const excerpt = targetDoc.content.replace(/\r\n/g, '\n').split('\n').slice(0, 14).join('\n');
+          const rendered = window.ObsMarkdown.render(excerpt, existingSet, {
+            notesDocsMap: docsMap,
+            depth: 1,
+            disableTaskToggle: true
+          });
+          return `<div class="md-transclude"><div class="md-transclude-hdr"><a href="#" class="wikilink" data-wikilink="${esc(targetRaw)}">${esc(targetDoc.meta?.title || targetRaw)}</a><span class="muted">Встроенная заметка</span></div><div class="md-transclude-body">${rendered}</div></div>`;
+        }
+      }
+    }
+
+    return text
+      .split('\n')
+      .map((line) => {
+        let out = esc(line);
+        const spans = [];
+        out = out.replace(/`([^`\n]+)`/g, (_, c) => {
+          const i = spans.length;
+          spans.push(`<code>${c}</code>`);
+          return `\u0000C${i}\u0000`;
+        });
+        out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+        out = out.replace(/\[\[([^\[\]\n]+?)\]\]/g, (_, inner) => {
+          const [tFull, alias] = inner.split('|');
+          const tNote = tFull.split('#')[0].trim();
+          const norm = tNote.replace(/\\/g, '/').replace(/\.md$/i, '').toLowerCase();
+          const exists = existingSet.size === 0 || existingSet.has(norm);
+          return `<a href="#" class="wikilink ${exists ? '' : 'missing'}" data-wikilink="${esc(tNote)}">${alias ? alias.trim() : tFull}</a>`;
+        });
+        out = out.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+        out = out.replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
+        out = out.replace(/~~([^~\n]+)~~/g, '<del>$1</del>');
+        out = out.replace(/(^|[\s(>])#([A-Za-zА-Яа-яЁё0-9_][A-Za-zА-Яа-яЁё0-9_/\-]*)/g, (m, p, tag) =>
+          /^\d+$/.test(tag) ? m : `${p}<a href="#" class="inline-tag" data-tag="${tag}">#${tag}</a>`
+        );
+        out = out.replace(/\u0000C(\d+)\u0000/g, (_, idx) => spans[Number(idx)] || '');
+        return out || '&nbsp;';
+      })
+      .join('<br/>');
+  }
+
+  function autoGrow(ta) {
+    if (!ta) return;
+    ta.style.height = 'auto';
+    ta.style.height = Math.max(24, ta.scrollHeight) + 'px';
+  }
+
+  function notifyChanged() {
+    if (onChangeCallback) {
+      onChangeCallback(serializeDocToMarkdown(docState));
+    }
+  }
+
+  // --- Render Full Notion-Style Canvas ---
+  function renderPropertiesBar() {
+    const host = document.getElementById('notion-props-bar');
+    if (!host) return;
+    const esc = window.ObsMarkdown.escHtml;
+    const rows = docState.propOrder
+      .filter((k) => k in docState.props)
+      .map((k) => {
+        const val = docState.props[k];
+        if (k === 'tags' || k === 'tag' || Array.isArray(val)) {
+          const arr = Array.isArray(val) ? val : String(val).split(',').map((s) => s.trim()).filter(Boolean);
+          return `
+            <div class="prop-row" data-prop-key="${esc(k)}">
+              <div class="prop-key">${window.ObsIcons.svg(k === 'tags' ? 'hash' : 'list', 13)} <span>${esc(k)}</span></div>
+              <div class="prop-val prop-chips">
+                ${arr
+                  .map(
+                    (t, idx) =>
+                      `<span class="prop-chip">${k === 'tags' ? '#' : ''}${esc(t)} <button type="button" class="chip-del" data-del-chip="${esc(k)}" data-chip-idx="${idx}">×</button></span>`
+                  )
+                  .join('')}
+                <button type="button" class="prop-add-chip" data-add-chip="${esc(k)}">+ добавить</button>
+              </div>
+              <button type="button" class="prop-del-btn" data-del-prop="${esc(k)}" title="Удалить свойство">${window.ObsIcons.svg('x', 12)}</button>
+            </div>`;
+        }
+        return `
+          <div class="prop-row" data-prop-key="${esc(k)}">
+            <div class="prop-key">${window.ObsIcons.svg('sliders', 13)} <span>${esc(k)}</span></div>
+            <div class="prop-val">
+              <input type="text" class="prop-input" data-edit-prop="${esc(k)}" value="${esc(String(val))}" />
+            </div>
+            <button type="button" class="prop-del-btn" data-del-prop="${esc(k)}" title="Удалить свойство">${window.ObsIcons.svg('x', 12)}</button>
+          </div>`;
+      })
+      .join('');
+
+    host.innerHTML = `
+      <div class="props-list">${rows}</div>
+      <div class="props-actions">
+        <button type="button" class="btn-ghost small" id="btn-add-prop">${window.ObsIcons.svg('plus', 13)} Свойство</button>
+        ${
+          !docState.propOrder.includes('tags')
+            ? `<button type="button" class="btn-ghost small" id="btn-add-tags-prop">${window.ObsIcons.svg('hash', 13)} Теги</button>`
+            : ''
+        }
+      </div>
+    `;
+  }
+
+  function renderBlocks() {
+    if (!containerEl) return;
+    renderPropertiesBar();
+    const esc = window.ObsMarkdown.escHtml;
+    let olNum = {};
+
+    const html = docState.blocks
+      .map((b, idx) => {
+        if (b.type !== 'numbered') olNum = {};
+        let numLabel = '';
+        if (b.type === 'numbered') {
+          const ind = b.indent || 0;
+          olNum[ind] = (olNum[ind] || 0) + 1;
+          numLabel = `${olNum[ind]}.`;
+        }
+
+        const isActive = activeBlockId === b.id;
+        const indentPx = (b.indent || 0) * 24;
+        const gutter = `
+          <div class="blk-gutter">
+            <button type="button" class="blk-btn-plus" data-blk-add="${b.id}" title="Добавить блок (/)">${window.ObsIcons.svg('plus', 14)}</button>
+            <button type="button" class="blk-btn-drag" data-blk-menu="${b.id}" draggable="true" title="Перетащить или меню блока">${window.ObsIcons.svg('gripVertical', 14)}</button>
+          </div>
+        `;
+
+        let bodyHtml = '';
+        if (b.type === 'divider') {
+          bodyHtml = `<div class="blk-divider"><hr/></div>`;
+        } else if (b.type === 'image') {
+          const offlineUrl = b.src ? window.ObsDB?.getOfflineMediaUrl?.(b.src) : null;
+          const srcUrl = offlineUrl || (b.src?.startsWith('assets/') ? `/api/attachments/${b.src}` : b.src);
+          bodyHtml = `
+            <div class="blk-image">
+              <img src="${esc(srcUrl)}" alt="${esc(b.alt)}" />
+              <input type="text" class="blk-img-caption" data-blk-alt="${b.id}" value="${esc(b.alt)}" placeholder="Подпись к изображению..." />
+            </div>`;
+        } else if (b.type === 'code') {
+          bodyHtml = `
+            <div class="blk-code">
+              <div class="blk-code-hdr">
+                <input type="text" class="blk-lang-input" data-blk-lang="${b.id}" value="${esc(b.lang)}" placeholder="язык (rust, js, bash...)" />
+                <button type="button" class="btn-ghost small" data-copy-code="${b.id}">${window.ObsIcons.svg('copy', 13)} Копировать</button>
+              </div>
+              <textarea class="blk-code-ta" data-blk-ta="${b.id}" spellcheck="false" placeholder="Код...">${esc(b.text)}</textarea>
+            </div>`;
+        } else if (b.type === 'callout') {
+          const kind = b.kind || 'note';
+          bodyHtml = `
+            <div class="blk-callout callout ${esc(kind)}">
+              <div class="blk-callout-hdr">
+                <select class="blk-callout-kind" data-blk-kind="${b.id}">
+                  <option value="note" ${kind === 'note' ? 'selected' : ''}>Note</option>
+                  <option value="tip" ${kind === 'tip' ? 'selected' : ''}>Tip</option>
+                  <option value="important" ${kind === 'important' ? 'selected' : ''}>Important</option>
+                  <option value="warning" ${kind === 'warning' ? 'selected' : ''}>Warning</option>
+                  <option value="caution" ${kind === 'caution' ? 'selected' : ''}>Caution</option>
+                </select>
+                <input type="text" class="blk-callout-title" data-blk-title="${b.id}" value="${esc(b.title)}" placeholder="Заголовок выноски..." />
+              </div>
+              <textarea class="blk-ta blk-callout-ta" data-blk-ta="${b.id}" placeholder="Текст выноски...">${esc(b.text)}</textarea>
+            </div>`;
+        } else if (b.type === 'toggle') {
+          bodyHtml = `
+            <div class="blk-toggle">
+              <div class="blk-toggle-hdr">
+                <button type="button" class="blk-toggle-arrow ${b.open ? 'open' : ''}" data-blk-toggle="${b.id}">${window.ObsIcons.svg('chevronRight', 15)}</button>
+                <input type="text" class="blk-toggle-sum" data-blk-summary="${b.id}" value="${esc(b.summary)}" placeholder="Заголовок скрытого блока..." />
+              </div>
+              <div class="blk-toggle-body ${b.open ? '' : 'hidden'}">
+                <textarea class="blk-ta" data-blk-ta="${b.id}" placeholder="Содержимое внутри блока...">${esc(b.text)}</textarea>
+              </div>
+            </div>`;
+        } else if (b.type === 'columns') {
+          bodyHtml = `
+            <div class="blk-columns">
+              <div class="blk-col-pane">
+                <div class="blk-col-lbl">Колонка 1</div>
+                <textarea class="blk-ta" data-blk-col-left="${b.id}" rows="2" placeholder="Левая колонка...">${esc(b.colLeft || '')}</textarea>
+              </div>
+              <div class="blk-col-pane">
+                <div class="blk-col-lbl">Колонка 2</div>
+                <textarea class="blk-ta" data-blk-col-right="${b.id}" rows="2" placeholder="Правая колонка...">${esc(b.colRight || '')}</textarea>
+              </div>
+            </div>`;
+        } else if (b.type === 'table') {
+          const rows = b.rows || [['Колонка 1', 'Колонка 2'], ['', '']];
+          bodyHtml = `
+            <div class="blk-table-wrap">
+              <table class="blk-table">
+                <thead>
+                  <tr>
+                    ${rows[0]
+                      .map(
+                        (cell, cIdx) =>
+                          `<th><input type="text" data-tbl-cell="${b.id}:0:${cIdx}" value="${esc(cell)}" /></th>`
+                      )
+                      .join('')}
+                  </tr>
+                </thead>
+                <tbody>
+                  ${rows
+                    .slice(1)
+                    .map(
+                      (row, rIdx) => `
+                    <tr>
+                      ${row
+                        .map(
+                          (cell, cIdx) =>
+                            `<td><input type="text" data-tbl-cell="${b.id}:${rIdx + 1}:${cIdx}" value="${esc(cell)}" /></td>`
+                        )
+                        .join('')}
+                    </tr>`
+                    )
+                    .join('')}
+                </tbody>
+              </table>
+              <div class="blk-table-actions">
+                <button type="button" class="btn-ghost small" data-tbl-add-row="${b.id}">+ Строка</button>
+                <button type="button" class="btn-ghost small" data-tbl-add-col="${b.id}">+ Колонка</button>
+                <button type="button" class="btn-ghost small" data-tbl-del-row="${b.id}">− Строка</button>
+              </div>
+            </div>`;
+        } else {
+          // Text-based blocks: paragraph, h1, h2, h3, todo, bullet, numbered, quote
+          let prefixEl = '';
+          if (b.type === 'todo') {
+            prefixEl = `<input type="checkbox" class="blk-todo-cb" data-blk-check="${b.id}" ${b.checked ? 'checked' : ''} />`;
+          } else if (b.type === 'bullet') {
+            prefixEl = `<span class="blk-bullet-dot">•</span>`;
+          } else if (b.type === 'numbered') {
+            prefixEl = `<span class="blk-num-lbl">${numLabel}</span>`;
+          }
+
+          const contentClass = `blk-content blk-type-${b.type} ${b.type === 'todo' && b.checked ? 'is-done' : ''}`;
+          const inner = isActive
+            ? `<textarea class="blk-ta ${contentClass}" data-blk-ta="${b.id}" rows="1" placeholder="${
+                idx === 0 && b.type === 'paragraph' ? "Начните писать или введите '/' для команд..." : "Введите '/' или '[['..."
+              }">${esc(b.text)}</textarea>`
+            : `<div class="blk-view ${contentClass}" data-blk-view="${b.id}">${renderInlineHtml(b.text)}</div>`;
+
+          bodyHtml = `<div class="blk-text-wrap" style="padding-left:${indentPx}px">${prefixEl}${inner}</div>`;
+        }
+
+        return `
+          <div class="blk-row ${isActive ? 'is-active' : ''}" data-blk-id="${b.id}" draggable="false">
+            ${gutter}
+            <div class="blk-main">${bodyHtml}</div>
+          </div>
+        `;
+      })
+      .join('');
+
+    containerEl.innerHTML = html;
+    containerEl.querySelectorAll('textarea').forEach(autoGrow);
+  }
+
+  function focusBlock(blockId, caretPos = 'end') {
+    activeBlockId = blockId;
+    renderBlocks();
+    const ta = containerEl?.querySelector(`textarea[data-blk-ta="${blockId}"]`);
+    if (ta) {
+      ta.focus();
+      const pos = caretPos === 'end' ? ta.value.length : Math.min(caretPos, ta.value.length);
+      ta.setSelectionRange(pos, pos);
+      autoGrow(ta);
+    }
+  }
+
+  // --- Slash Menu & Inline [[ / # Autocomplete ---
+  function openSlashMenu(blockId, anchorEl, query = '', slashStart = 0) {
+    slashState = { open: true, blockId, query, slashStart, selectedIdx: 0 };
+    renderSlashMenu(anchorEl);
+  }
+
+  function closeSlashMenu() {
+    slashState.open = false;
+    document.getElementById('slash-menu')?.classList.add('hidden');
+  }
+
+  function filteredSlashCommands() {
+    const q = slashState.query.trim().toLowerCase();
+    if (!q) return SLASH_COMMANDS;
+    return SLASH_COMMANDS.filter(
+      (c) => c.label.toLowerCase().includes(q) || c.kw.includes(q) || c.id.includes(q)
+    );
+  }
+
+  function renderSlashMenu(anchorEl) {
+    const menu = document.getElementById('slash-menu');
+    if (!menu) return;
+    const cmds = filteredSlashCommands();
+    if (cmds.length === 0) {
+      closeSlashMenu();
+      return;
+    }
+    if (slashState.selectedIdx >= cmds.length) slashState.selectedIdx = 0;
+
+    menu.innerHTML = cmds
+      .map(
+        (c, i) => `
+      <div class="slash-item ${i === slashState.selectedIdx ? 'selected' : ''}" data-slash-cmd="${c.id}">
+        <span class="slash-ico">${window.ObsIcons.svg(c.icon, 16)}</span>
+        <div class="slash-txt">
+          <div class="slash-lbl">${c.label}</div>
+          <div class="slash-desc">${c.desc}</div>
+        </div>
+      </div>`
+      )
+      .join('');
+
+    if (anchorEl) {
+      const rect = anchorEl.getBoundingClientRect();
+      const top = Math.min(window.innerHeight - 280, rect.bottom + 6);
+      const left = Math.min(window.innerWidth - 280, Math.max(12, rect.left));
+      menu.style.top = `${Math.max(12, top)}px`;
+      menu.style.left = `${left}px`;
+    }
+    menu.classList.remove('hidden');
+  }
+
+  function applySlashCommand(cmdId) {
+    const idx = docState.blocks.findIndex((b) => b.id === slashState.blockId);
+    if (idx === -1) return;
+    const b = docState.blocks[idx];
+
+    // Remove `/query` from text if triggered by typing `/`
+    if (b.text && slashState.slashStart >= 0) {
+      const before = b.text.slice(0, slashState.slashStart);
+      const after = b.text.slice(slashState.slashStart + 1 + slashState.query.length);
+      b.text = (before + after).trimStart();
+    }
+
+    closeSlashMenu();
+
+    if (cmdId === 'today') {
+      const today = new Date().toISOString().slice(0, 10);
+      b.text = b.text ? `${b.text} ${today}` : today;
+      notifyChanged();
+      focusBlock(b.id, 'end');
+      return;
+    }
+
+    if (cmdId === 'wikilink' || cmdId === 'transclude') {
+      b.text = `${b.text}${cmdId === 'transclude' ? '![[' : '[['}`;
+      notifyChanged();
+      focusBlock(b.id, 'end');
+      const ta = containerEl?.querySelector(`textarea[data-blk-ta="${b.id}"]`);
+      if (ta) checkBlockAutocomplete(b.id, ta);
+      return;
+    }
+
+    if (cmdId === 'divider') {
+      b.type = 'divider';
+      b.text = '';
+      const next = makeBlock('paragraph', { text: '' });
+      docState.blocks.splice(idx + 1, 0, next);
+      notifyChanged();
+      focusBlock(next.id, 0);
+      return;
+    }
+
+    b.type = cmdId;
+    if (cmdId === 'table' && (!b.rows || b.rows.length === 0)) {
+      b.rows = [
+        ['Колонка 1', 'Колонка 2'],
+        ['', '']
+      ];
+    }
+    notifyChanged();
+    renderBlocks();
+
+    if (cmdId === 'table') {
+      const firstCell = containerEl?.querySelector(`input[data-tbl-cell="${b.id}:0:0"]`);
+      firstCell?.focus();
+    } else if (cmdId === 'toggle') {
+      const sumInp = containerEl?.querySelector(`input[data-blk-summary="${b.id}"]`);
+      sumInp?.focus();
+    } else {
+      focusBlock(b.id, 'end');
+    }
+  }
+
+  function checkBlockAutocomplete(blockId, ta) {
+    const popup = document.getElementById('block-ac-popup');
+    if (!popup) return;
+    const pos = ta.selectionStart;
+    const before = ta.value.slice(0, pos);
+
+    const linkMatch = before.match(/\[\[([^\[\]\n]*)$/);
+    if (linkMatch) {
+      const q = linkMatch[1].toLowerCase();
+      const notes = window.ObsApp?.getNotesMetaList() || [];
+      acState = {
+        open: true,
+        blockId,
+        type: 'link',
+        startIdx: pos - linkMatch[1].length,
+        selectedIdx: 0,
+        items: notes
+          .filter((n) => n.title.toLowerCase().includes(q) || n.path.toLowerCase().includes(q))
+          .slice(0, 8)
+          .map((n) => ({ label: n.title, sub: n.folder || '/', insert: `${n.title}]]` }))
+      };
+      renderBlockAcPopup(popup, ta);
+      return;
+    }
+
+    const tagMatch = before.match(/(?:^|\s)#([A-Za-zА-Яа-яЁё0-9_/\-]*)$/);
+    if (tagMatch) {
+      const q = tagMatch[1].toLowerCase();
+      const tags = window.ObsApp?.getAllTags() || [];
+      acState = {
+        open: true,
+        blockId,
+        type: 'tag',
+        startIdx: pos - tagMatch[1].length,
+        selectedIdx: 0,
+        items: tags
+          .filter((t) => t.tag.toLowerCase().includes(q))
+          .slice(0, 8)
+          .map((t) => ({ label: `#${t.tag}`, sub: `${t.count}`, insert: `${t.tag} ` }))
+      };
+      renderBlockAcPopup(popup, ta);
+      return;
+    }
+
+    closeBlockAc();
+  }
+
+  function renderBlockAcPopup(popup, ta) {
+    if (acState.items.length === 0) {
+      closeBlockAc();
+      return;
+    }
+    const rect = ta.getBoundingClientRect();
+    popup.style.top = `${Math.min(window.innerHeight - 210, rect.bottom + 4)}px`;
+    popup.style.left = `${Math.min(window.innerWidth - 270, Math.max(12, rect.left))}px`;
+    popup.innerHTML = acState.items
+      .map(
+        (it, i) =>
+          `<div class="ac-item ${i === acState.selectedIdx ? 'selected' : ''}" data-bac-idx="${i}"><span>${it.label}</span><span class="muted">${it.sub}</span></div>`
+      )
+      .join('');
+    popup.classList.remove('hidden');
+  }
+
+  function closeBlockAc() {
+    acState.open = false;
+    document.getElementById('block-ac-popup')?.classList.add('hidden');
+  }
+
+  function applyBlockAc(idx) {
+    const item = acState.items[idx];
+    const b = docState.blocks.find((x) => x.id === acState.blockId);
+    const ta = containerEl?.querySelector(`textarea[data-blk-ta="${acState.blockId}"]`);
+    if (!item || !b || !ta) return;
+    ta.setRangeText(item.insert, acState.startIdx, ta.selectionStart, 'end');
+    b.text = ta.value;
+    closeBlockAc();
+    autoGrow(ta);
+    notifyChanged();
+    ta.focus();
+  }
+
+  // --- Floating Selection Bubble Toolbar ---
+  function updateSelectionBubble(ta) {
+    const bubble = document.getElementById('selection-bubble');
+    if (!bubble || !ta) return;
+    const start = ta.selectionStart;
+    const end = ta.selectionEnd;
+    if (end <= start) {
+      bubble.classList.add('hidden');
+      return;
+    }
+    const rect = ta.getBoundingClientRect();
+    bubble.style.top = `${Math.max(8, rect.top - 42)}px`;
+    bubble.style.left = `${Math.min(window.innerWidth - 260, Math.max(12, rect.left + 16))}px`;
+    bubble.classList.remove('hidden');
+  }
+
+  function applyBubbleWrap(wrapKind) {
+    const ta =
+      containerEl?.querySelector(`textarea[data-blk-ta="${activeBlockId}"]`) ||
+      document.getElementById('note-editor');
+    if (!ta) return;
+    const start = ta.selectionStart;
+    const end = ta.selectionEnd;
+    const sel = ta.value.slice(start, end);
+    if (!sel) return;
+
+    let replacement = sel;
+    if (wrapKind === 'bold') replacement = `**${sel}**`;
+    else if (wrapKind === 'italic') replacement = `*${sel}*`;
+    else if (wrapKind === 'strike') replacement = `~~${sel}~~`;
+    else if (wrapKind === 'code') replacement = `\`${sel}\``;
+    else if (wrapKind === 'wikilink') replacement = `[[${sel}]]`;
+    else if (wrapKind === 'url') {
+      const url = prompt('Вставьте ссылку (https://...):', 'https://');
+      if (!url) return;
+      replacement = `[${sel}](${url})`;
+    }
+
+    ta.setRangeText(replacement, start, end, 'select');
+    const b = docState.blocks.find((x) => x.id === activeBlockId);
+    if (b && ta.dataset.blkTa) {
+      b.text = ta.value;
+      autoGrow(ta);
+      notifyChanged();
+    } else if (ta.id === 'note-editor') {
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    document.getElementById('selection-bubble')?.classList.add('hidden');
+  }
+
+  // --- Block Context Menu (Turn into / Move / Duplicate / Delete) ---
+  function openBlockContextMenu(blockId, anchorEl) {
+    blockMenuId = blockId;
+    const menu = document.getElementById('block-context-menu');
+    if (!menu) return;
+    const rect = anchorEl.getBoundingClientRect();
+    menu.style.top = `${Math.min(window.innerHeight - 250, rect.bottom + 4)}px`;
+    menu.style.left = `${Math.min(window.innerWidth - 220, Math.max(12, rect.left))}px`;
+    menu.classList.remove('hidden');
+  }
+
+  function closeBlockContextMenu() {
+    blockMenuId = null;
+    document.getElementById('block-context-menu')?.classList.add('hidden');
+  }
+
+  function tryInputRule(block, ta) {
+    if (block.type !== 'paragraph') return false;
+    const val = ta.value;
+    const rules = [
+      { re: /^### $/, type: 'h3' },
+      { re: /^## $/, type: 'h2' },
+      { re: /^# $/, type: 'h1' },
+      { re: /^(?:- )?\[ \] $/, type: 'todo', checked: false },
+      { re: /^(?:- )?\[[xX]\] $/, type: 'todo', checked: true },
+      { re: /^[-*] $/, type: 'bullet' },
+      { re: /^1\. $/, type: 'numbered' },
+      { re: /^> $/, type: 'quote' }
+    ];
+    for (const r of rules) {
+      if (r.re.test(val)) {
+        block.type = r.type;
+        if (r.checked !== undefined) block.checked = r.checked;
+        block.text = '';
+        notifyChanged();
+        focusBlock(block.id, 0);
+        return true;
+      }
+    }
+    if (val === '---') {
+      const idx = docState.blocks.findIndex((x) => x.id === block.id);
+      block.type = 'divider';
+      block.text = '';
+      const next = makeBlock('paragraph', { text: '' });
+      docState.blocks.splice(idx + 1, 0, next);
+      notifyChanged();
+      focusBlock(next.id, 0);
+      return true;
+    }
+    if (val === '```') {
+      block.type = 'code';
+      block.lang = '';
+      block.text = '';
+      notifyChanged();
+      focusBlock(block.id, 0);
+      return true;
+    }
+    return false;
+  }
+
+  function loadMarkdown(md, cb) {
+    onChangeCallback = cb;
+    docState = parseMarkdownToDoc(md);
+    activeBlockId = null;
+    closeSlashMenu();
+    closeBlockAc();
+    renderBlocks();
+  }
+
+  function getMarkdown() {
+    return serializeDocToMarkdown(docState);
+  }
+
+  function bindEvents() {
+    containerEl = document.getElementById('notion-blocks-list');
+    if (!containerEl) return;
+
+    // Click unfocused block -> focus for live editing (unless clicking wikilink/tag/checkbox)
+    containerEl.addEventListener('click', (e) => {
+      const wl = e.target.closest('a[data-wikilink]');
+      if (wl) {
+        e.preventDefault();
+        e.stopPropagation();
+        window.ObsApp?.createOrOpenWikilink(wl.dataset.wikilink);
+        return;
+      }
+      const tg = e.target.closest('a[data-tag]');
+      if (tg) {
+        e.preventDefault();
+        e.stopPropagation();
+        window.ObsApp?.searchByTag(tg.dataset.tag);
+        return;
+      }
+
+      const viewEl = e.target.closest('[data-blk-view]');
+      if (viewEl) {
+        focusBlock(viewEl.dataset.blkView, 'end');
+        return;
+      }
+
+      const plusBtn = e.target.closest('[data-blk-add]');
+      if (plusBtn) {
+        const idx = docState.blocks.findIndex((b) => b.id === plusBtn.dataset.blkAdd);
+        if (idx !== -1) {
+          const nb = makeBlock('paragraph', { text: '' });
+          docState.blocks.splice(idx + 1, 0, nb);
+          notifyChanged();
+          focusBlock(nb.id, 0);
+          const ta = containerEl.querySelector(`textarea[data-blk-ta="${nb.id}"]`);
+          openSlashMenu(nb.id, ta || plusBtn, '', -1);
+        }
+        return;
+      }
+
+      const menuBtn = e.target.closest('[data-blk-menu]');
+      if (menuBtn) {
+        openBlockContextMenu(menuBtn.dataset.blkMenu, menuBtn);
+        return;
+      }
+
+      const toggleBtn = e.target.closest('[data-blk-toggle]');
+      if (toggleBtn) {
+        const b = docState.blocks.find((x) => x.id === toggleBtn.dataset.blkToggle);
+        if (b) {
+          b.open = !b.open;
+          notifyChanged();
+          renderBlocks();
+        }
+        return;
+      }
+
+      const copyBtn = e.target.closest('[data-copy-code]');
+      if (copyBtn) {
+        const b = docState.blocks.find((x) => x.id === copyBtn.dataset.copyCode);
+        if (b) {
+          navigator.clipboard?.writeText(b.text || '');
+          window.ObsApp?.showToast('Код скопирован');
+        }
+        return;
+      }
+
+      const addRow = e.target.closest('[data-tbl-add-row]');
+      if (addRow) {
+        const b = docState.blocks.find((x) => x.id === addRow.dataset.tblAddRow);
+        if (b) {
+          const cols = b.rows[0]?.length || 2;
+          b.rows.push(Array(cols).fill(''));
+          notifyChanged();
+          renderBlocks();
+        }
+        return;
+      }
+
+      const addCol = e.target.closest('[data-tbl-add-col]');
+      if (addCol) {
+        const b = docState.blocks.find((x) => x.id === addCol.dataset.tblAddCol);
+        if (b) {
+          b.rows.forEach((r, idx) => r.push(idx === 0 ? `Колонка ${r.length + 1}` : ''));
+          notifyChanged();
+          renderBlocks();
+        }
+        return;
+      }
+
+      const delRow = e.target.closest('[data-tbl-del-row]');
+      if (delRow) {
+        const b = docState.blocks.find((x) => x.id === delRow.dataset.tblDelRow);
+        if (b && b.rows.length > 2) {
+          b.rows.pop();
+          notifyChanged();
+          renderBlocks();
+        }
+      }
+    });
+
+    // Checkbox & Input events inside blocks
+    containerEl.addEventListener('change', (e) => {
+      const cb = e.target.closest('[data-blk-check]');
+      if (cb) {
+        const b = docState.blocks.find((x) => x.id === cb.dataset.blkCheck);
+        if (b) {
+          b.checked = cb.checked;
+          notifyChanged();
+          renderBlocks();
+        }
+        return;
+      }
+      const kindSel = e.target.closest('[data-blk-kind]');
+      if (kindSel) {
+        const b = docState.blocks.find((x) => x.id === kindSel.dataset.blkKind);
+        if (b) {
+          b.kind = kindSel.value;
+          notifyChanged();
+          renderBlocks();
+        }
+      }
+    });
+
+    containerEl.addEventListener('input', (e) => {
+      const ta = e.target.closest('textarea[data-blk-ta]');
+      if (ta) {
+        const id = ta.dataset.blkTa;
+        const b = docState.blocks.find((x) => x.id === id);
+        if (!b) return;
+        b.text = ta.value;
+        autoGrow(ta);
+
+        if (tryInputRule(b, ta)) return;
+
+        // Slash command detection
+        const pos = ta.selectionStart;
+        const before = ta.value.slice(0, pos);
+        const slashM = before.match(/(?:^|\s)\/([^\s/]*)$/);
+        if (slashM && b.type !== 'code') {
+          const slashPos = before.lastIndexOf('/');
+          openSlashMenu(id, ta, slashM[1], slashPos);
+        } else if (slashState.open) {
+          closeSlashMenu();
+        }
+
+        checkBlockAutocomplete(id, ta);
+        notifyChanged();
+        return;
+      }
+
+      const tblInp = e.target.closest('[data-tbl-cell]');
+      if (tblInp) {
+        const [id, rStr, cStr] = tblInp.dataset.tblCell.split(':');
+        const b = docState.blocks.find((x) => x.id === id);
+        if (b) {
+          b.rows[Number(rStr)][Number(cStr)] = tblInp.value;
+          notifyChanged();
+        }
+        return;
+      }
+
+      const sumInp = e.target.closest('[data-blk-summary]');
+      if (sumInp) {
+        const b = docState.blocks.find((x) => x.id === sumInp.dataset.blkSummary);
+        if (b) {
+          b.summary = sumInp.value;
+          notifyChanged();
+        }
+        return;
+      }
+
+      const langInp = e.target.closest('[data-blk-lang]');
+      if (langInp) {
+        const b = docState.blocks.find((x) => x.id === langInp.dataset.blkLang);
+        if (b) {
+          b.lang = langInp.value;
+          notifyChanged();
+        }
+        return;
+      }
+
+      const titleInp = e.target.closest('[data-blk-title]');
+      if (titleInp) {
+        const b = docState.blocks.find((x) => x.id === titleInp.dataset.blkTitle);
+        if (b) {
+          b.title = titleInp.value;
+          notifyChanged();
+        }
+        return;
+      }
+
+      const altInp = e.target.closest('[data-blk-alt]');
+      if (altInp) {
+        const b = docState.blocks.find((x) => x.id === altInp.dataset.blkAlt);
+        if (b) {
+          b.alt = altInp.value;
+          notifyChanged();
+        }
+        return;
+      }
+
+      const colL = e.target.closest('[data-blk-col-left]');
+      if (colL) {
+        const b = docState.blocks.find((x) => x.id === colL.dataset.blkColLeft);
+        if (b) {
+          b.colLeft = colL.value;
+          autoGrow(colL);
+          notifyChanged();
+        }
+        return;
+      }
+
+      const colR = e.target.closest('[data-blk-col-right]');
+      if (colR) {
+        const b = docState.blocks.find((x) => x.id === colR.dataset.blkColRight);
+        if (b) {
+          b.colRight = colR.value;
+          autoGrow(colR);
+          notifyChanged();
+        }
+      }
+    });
+
+    containerEl.addEventListener('keydown', (e) => {
+      const ta = e.target.closest('textarea[data-blk-ta]');
+      if (!ta) return;
+      const id = ta.dataset.blkTa;
+      const idx = docState.blocks.findIndex((x) => x.id === id);
+      const b = docState.blocks[idx];
+      if (!b) return;
+
+      // Handle open Slash Menu keys
+      if (slashState.open) {
+        const cmds = filteredSlashCommands();
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          slashState.selectedIdx = (slashState.selectedIdx + 1) % cmds.length;
+          renderSlashMenu(null);
+          return;
+        }
+        if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          slashState.selectedIdx = (slashState.selectedIdx - 1 + cmds.length) % cmds.length;
+          renderSlashMenu(null);
+          return;
+        }
+        if (e.key === 'Enter' || e.key === 'Tab') {
+          e.preventDefault();
+          if (cmds[slashState.selectedIdx]) applySlashCommand(cmds[slashState.selectedIdx].id);
+          return;
+        }
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          closeSlashMenu();
+          return;
+        }
+      }
+
+      // Handle open [[ / # Autocomplete keys
+      if (acState.open) {
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          acState.selectedIdx = (acState.selectedIdx + 1) % acState.items.length;
+          renderBlockAcPopup(document.getElementById('block-ac-popup'), ta);
+          return;
+        }
+        if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          acState.selectedIdx = (acState.selectedIdx - 1 + acState.items.length) % acState.items.length;
+          renderBlockAcPopup(document.getElementById('block-ac-popup'), ta);
+          return;
+        }
+        if (e.key === 'Enter' || e.key === 'Tab') {
+          e.preventDefault();
+          applyBlockAc(acState.selectedIdx);
+          return;
+        }
+        if (e.key === 'Escape') {
+          closeBlockAc();
+          return;
+        }
+      }
+
+      // List Indentation (Tab / Shift+Tab)
+      if (e.key === 'Tab' && ['todo', 'bullet', 'numbered'].includes(b.type)) {
+        e.preventDefault();
+        b.indent = Math.max(0, Math.min(4, (b.indent || 0) + (e.shiftKey ? -1 : 1)));
+        notifyChanged();
+        focusBlock(b.id, ta.selectionStart);
+        return;
+      }
+
+      // Enter inside single-line-feeling blocks (h1/h2/h3/todo/bullet/numbered/paragraph)
+      if (
+        e.key === 'Enter' &&
+        !e.shiftKey &&
+        ['paragraph', 'h1', 'h2', 'h3', 'todo', 'bullet', 'numbered'].includes(b.type)
+      ) {
+        e.preventDefault();
+        if (!b.text.trim() && ['todo', 'bullet', 'numbered'].includes(b.type)) {
+          b.type = 'paragraph';
+          b.indent = 0;
+          notifyChanged();
+          focusBlock(b.id, 0);
+          return;
+        }
+        const pos = ta.selectionStart;
+        const before = b.text.slice(0, pos);
+        const after = b.text.slice(ta.selectionEnd);
+        b.text = before;
+
+        const nextType = ['todo', 'bullet', 'numbered'].includes(b.type) ? b.type : 'paragraph';
+        const nextBlock = makeBlock(nextType, { text: after, indent: b.indent || 0 });
+        docState.blocks.splice(idx + 1, 0, nextBlock);
+        notifyChanged();
+        focusBlock(nextBlock.id, 0);
+        return;
+      }
+
+      // Backspace at start of block
+      if (e.key === 'Backspace' && ta.selectionStart === 0 && ta.selectionEnd === 0) {
+        if (b.indent > 0) {
+          e.preventDefault();
+          b.indent--;
+          notifyChanged();
+          focusBlock(b.id, 0);
+          return;
+        }
+        if (['h1', 'h2', 'h3', 'todo', 'bullet', 'numbered', 'quote'].includes(b.type)) {
+          e.preventDefault();
+          b.type = 'paragraph';
+          notifyChanged();
+          focusBlock(b.id, 0);
+          return;
+        }
+        if (b.type === 'paragraph' && idx > 0) {
+          const prev = docState.blocks[idx - 1];
+          if (['paragraph', 'h1', 'h2', 'h3', 'todo', 'bullet', 'numbered', 'quote'].includes(prev.type)) {
+            e.preventDefault();
+            const joinPos = prev.text.length;
+            prev.text += b.text;
+            docState.blocks.splice(idx, 1);
+            notifyChanged();
+            focusBlock(prev.id, joinPos);
+            return;
+          }
+        }
+      }
+
+      // Cross-block Arrow navigation
+      if (e.key === 'ArrowUp' && ta.selectionStart === 0 && idx > 0) {
+        e.preventDefault();
+        focusBlock(docState.blocks[idx - 1].id, 'end');
+        return;
+      }
+      if (e.key === 'ArrowDown' && ta.selectionStart === ta.value.length && idx < docState.blocks.length - 1) {
+        e.preventDefault();
+        focusBlock(docState.blocks[idx + 1].id, 0);
+        return;
+      }
+
+      // Inline formatting shortcuts Ctrl+B / Ctrl+I
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        const s = ta.selectionStart;
+        const en = ta.selectionEnd;
+        const sel = ta.value.slice(s, en) || 'текст';
+        ta.setRangeText(`**${sel}**`, s, en, 'select');
+        b.text = ta.value;
+        notifyChanged();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'i') {
+        e.preventDefault();
+        const s = ta.selectionStart;
+        const en = ta.selectionEnd;
+        const sel = ta.value.slice(s, en) || 'текст';
+        ta.setRangeText(`*${sel}*`, s, en, 'select');
+        b.text = ta.value;
+        notifyChanged();
+      }
+    });
+
+    // Blur unfocused block back to rich rendered HTML
+    containerEl.addEventListener('focusout', (e) => {
+      const ta = e.target.closest('textarea[data-blk-ta]');
+      if (!ta) return;
+      setTimeout(() => {
+        const curFocus = document.activeElement;
+        if (curFocus && (curFocus.closest('#slash-menu') || curFocus.closest('#block-ac-popup') || curFocus.closest('#selection-bubble'))) {
+          return;
+        }
+        if (!containerEl.contains(curFocus) || curFocus !== ta) {
+          document.getElementById('selection-bubble')?.classList.add('hidden');
+          if (activeBlockId === ta.dataset.blkTa && (!curFocus || !curFocus.dataset?.blkTa)) {
+            activeBlockId = null;
+            renderBlocks();
+          }
+        }
+      }, 140);
+    });
+
+    // Selection bubble
+    containerEl.addEventListener('mouseup', (e) => {
+      const ta = e.target.closest('textarea[data-blk-ta]');
+      if (ta) setTimeout(() => updateSelectionBubble(ta), 10);
+    });
+    containerEl.addEventListener('keyup', (e) => {
+      const ta = e.target.closest('textarea[data-blk-ta]');
+      if (ta) updateSelectionBubble(ta);
+    });
+
+    // Drag & drop reorder
+    containerEl.addEventListener('dragstart', (e) => {
+      const handle = e.target.closest('.blk-btn-drag[data-blk-menu]');
+      if (!handle) return;
+      dragSrcId = handle.dataset.blkMenu;
+      e.dataTransfer.effectAllowed = 'move';
+      handle.closest('.blk-row')?.classList.add('dragging');
+    });
+    containerEl.addEventListener('dragover', (e) => {
+      if (!dragSrcId) return;
+      e.preventDefault();
+      const row = e.target.closest('.blk-row[data-blk-id]');
+      containerEl.querySelectorAll('.blk-row.drag-over').forEach((r) => r.classList.remove('drag-over'));
+      if (row && row.dataset.blkId !== dragSrcId) row.classList.add('drag-over');
+    });
+    containerEl.addEventListener('drop', (e) => {
+      if (!dragSrcId) return;
+      e.preventDefault();
+      const targetRow = e.target.closest('.blk-row[data-blk-id]');
+      if (targetRow && targetRow.dataset.blkId !== dragSrcId) {
+        const fromIdx = docState.blocks.findIndex((b) => b.id === dragSrcId);
+        const toIdx = docState.blocks.findIndex((b) => b.id === targetRow.dataset.blkId);
+        if (fromIdx !== -1 && toIdx !== -1) {
+          const [moved] = docState.blocks.splice(fromIdx, 1);
+          docState.blocks.splice(toIdx, 0, moved);
+          notifyChanged();
+          renderBlocks();
+        }
+      }
+      dragSrcId = null;
+    });
+    containerEl.addEventListener('dragend', () => {
+      dragSrcId = null;
+      containerEl.querySelectorAll('.blk-row').forEach((r) => r.classList.remove('dragging', 'drag-over'));
+    });
+
+    // Notion Properties bar events
+    document.getElementById('notion-props-bar')?.addEventListener('click', (e) => {
+      if (e.target.closest('#btn-add-prop')) {
+        const key = prompt('Название свойства (например: status, date, project):');
+        if (!key || !key.trim()) return;
+        const k = key.trim();
+        if (!docState.propOrder.includes(k)) docState.propOrder.push(k);
+        docState.props[k] = k === 'date' ? new Date().toISOString().slice(0, 10) : '';
+        notifyChanged();
+        renderPropertiesBar();
+        return;
+      }
+      if (e.target.closest('#btn-add-tags-prop')) {
+        if (!docState.propOrder.includes('tags')) docState.propOrder.unshift('tags');
+        if (!Array.isArray(docState.props.tags)) docState.props.tags = [];
+        notifyChanged();
+        renderPropertiesBar();
+        return;
+      }
+      const addChip = e.target.closest('[data-add-chip]');
+      if (addChip) {
+        const k = addChip.dataset.addChip;
+        const val = prompt(`Добавить значение в ${k}:`);
+        if (val && val.trim()) {
+          if (!Array.isArray(docState.props[k])) docState.props[k] = [];
+          docState.props[k].push(val.trim().replace(/^#/, ''));
+          notifyChanged();
+          renderPropertiesBar();
+        }
+        return;
+      }
+      const delChip = e.target.closest('[data-del-chip]');
+      if (delChip) {
+        const k = delChip.dataset.delChip;
+        const idx = Number(delChip.dataset.chipIdx);
+        if (Array.isArray(docState.props[k])) {
+          docState.props[k].splice(idx, 1);
+          notifyChanged();
+          renderPropertiesBar();
+        }
+        return;
+      }
+      const delProp = e.target.closest('[data-del-prop]');
+      if (delProp) {
+        const k = delProp.dataset.delProp;
+        docState.propOrder = docState.propOrder.filter((x) => x !== k);
+        delete docState.props[k];
+        notifyChanged();
+        renderPropertiesBar();
+      }
+    });
+
+    document.getElementById('notion-props-bar')?.addEventListener('input', (e) => {
+      const inp = e.target.closest('[data-edit-prop]');
+      if (inp) {
+        docState.props[inp.dataset.editProp] = inp.value;
+        notifyChanged();
+      }
+    });
+
+    // Click inside Slash Menu / Block Autocomplete / Bubble / Context Menu
+    document.getElementById('slash-menu')?.addEventListener('click', (e) => {
+      const item = e.target.closest('[data-slash-cmd]');
+      if (item) applySlashCommand(item.dataset.slashCmd);
+    });
+
+    document.getElementById('block-ac-popup')?.addEventListener('click', (e) => {
+      const item = e.target.closest('[data-bac-idx]');
+      if (item) applyBlockAc(Number(item.dataset.bacIdx));
+    });
+
+    document.getElementById('selection-bubble')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-bubble]');
+      if (btn) applyBubbleWrap(btn.dataset.bubble);
+    });
+
+    document.getElementById('block-context-menu')?.addEventListener('click', (e) => {
+      const act = e.target.closest('[data-blk-action]');
+      if (!act || !blockMenuId) return;
+      const idx = docState.blocks.findIndex((b) => b.id === blockMenuId);
+      if (idx === -1) return;
+      const action = act.dataset.blkAction;
+
+      if (action === 'up' && idx > 0) {
+        [docState.blocks[idx - 1], docState.blocks[idx]] = [docState.blocks[idx], docState.blocks[idx - 1]];
+      } else if (action === 'down' && idx < docState.blocks.length - 1) {
+        [docState.blocks[idx + 1], docState.blocks[idx]] = [docState.blocks[idx], docState.blocks[idx + 1]];
+      } else if (action === 'dup') {
+        const copy = JSON.parse(JSON.stringify(docState.blocks[idx]));
+        copy.id = uid();
+        docState.blocks.splice(idx + 1, 0, copy);
+      } else if (action === 'delete') {
+        docState.blocks.splice(idx, 1);
+        if (docState.blocks.length === 0) docState.blocks.push(makeBlock('paragraph', { text: '' }));
+      } else if (action.startsWith('turn:')) {
+        docState.blocks[idx].type = action.slice(5);
+      }
+      closeBlockContextMenu();
+      notifyChanged();
+      renderBlocks();
+    });
+
+    // Global click outside closes floating menus
+    document.addEventListener('mousedown', (e) => {
+      if (!e.target.closest('#slash-menu') && !e.target.closest('[data-blk-add]')) {
+        if (slashState.open && !e.target.closest('textarea[data-blk-ta]')) closeSlashMenu();
+      }
+      if (!e.target.closest('#block-context-menu') && !e.target.closest('[data-blk-menu]')) {
+        closeBlockContextMenu();
+      }
+      if (!e.target.closest('#selection-bubble') && !e.target.closest('textarea')) {
+        document.getElementById('selection-bubble')?.classList.add('hidden');
+      }
+    });
+
+    // Mobile "+ Блок" button in canvas footer
+    document.getElementById('btn-append-block')?.addEventListener('click', (e) => {
+      const nb = makeBlock('paragraph', { text: '' });
+      docState.blocks.push(nb);
+      notifyChanged();
+      focusBlock(nb.id, 0);
+      openSlashMenu(nb.id, e.currentTarget, '', -1);
+    });
+  }
+
+  return {
+    parseMarkdownToDoc,
+    serializeDocToMarkdown,
+    loadMarkdown,
+    getMarkdown,
+    openSlashMenu,
+    bindEvents
+  };
+})();
