@@ -457,8 +457,12 @@ window.ObsGDrive = (() => {
         const localIdx = syncIndex[relPath];
         if (remote && localIdx?.md5Checksum && remote.md5Checksum && remote.md5Checksum !== localIdx.md5Checksum) {
           // Preserve remote edits in a conflict copy so neither phone nor PC loses text
-          const remoteText = await downloadText(remote.id);
-          if (remoteText !== content) {
+          const remoteRaw = await downloadText(remote.id);
+          const decRemote = window.ObsCrypto?.decryptIfEncrypted
+            ? await window.ObsCrypto.decryptIfEncrypted(remoteRaw)
+            : { text: remoteRaw, locked: false };
+          const remoteText = decRemote.text;
+          if (decRemote.locked || remoteText !== content) {
             const stem = relPath.replace(/\.md$/i, '');
             const cPath = `${stem} (конфликт ${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}).md`;
             const cDir = cPath.includes('/') ? cPath.slice(0, cPath.lastIndexOf('/')) : '';
@@ -468,7 +472,7 @@ window.ObsGDrive = (() => {
               cPath.split('/').pop(),
               cParent,
               'text/markdown; charset=utf-8',
-              new Blob([remoteText], { type: 'text/markdown' }),
+              new Blob([remoteRaw], { type: 'text/markdown' }),
               { obsPath: cPath }
             );
             fileByPath.set(cPath, cUploaded);
@@ -493,12 +497,15 @@ window.ObsGDrive = (() => {
         const fileName = relPath.split('/').pop();
         const parentId = await ensureFolderPath(dirPart, folderIdByPath, rootId);
         const h = fastHash(content);
+        const payloadText = window.ObsCrypto?.encryptIfEnabled
+          ? await window.ObsCrypto.encryptIfEnabled(content)
+          : content;
         const uploaded = await uploadDriveFile(
           remote?.id || null,
           fileName,
           parentId,
           'text/markdown; charset=utf-8',
-          new Blob([content], { type: 'text/markdown' }),
+          new Blob([payloadText], { type: 'text/markdown' }),
           { obsPath: relPath, obsHash: h }
         );
         fileByPath.set(relPath, uploaded);
@@ -602,7 +609,15 @@ window.ObsGDrive = (() => {
           if (syncIndex[relPath]?.md5Checksum === fMeta.md5Checksum && localNoteMap.has(relPath)) {
             continue;
           }
-          const content = await downloadText(fMeta.id);
+          const rawRemote = await downloadText(fMeta.id);
+          const dec = window.ObsCrypto?.decryptIfEncrypted
+            ? await window.ObsCrypto.decryptIfEncrypted(rawRemote)
+            : { text: rawRemote, locked: false };
+          if (dec.locked) {
+            logs.push(`🔒 Зашифровано (введите мастер-пароль E2EE): ${relPath}`);
+            continue;
+          }
+          const content = dec.text;
           const h = fastHash(content);
           const meta = window.ObsMarkdown.extractLocalMeta(relPath, content);
           meta.hash = h;

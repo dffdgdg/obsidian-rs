@@ -691,6 +691,13 @@ window.ObsEditor = (() => {
 
     document.getElementById('btn-save-note')?.addEventListener('click', () => saveCurrent(false));
 
+    document.getElementById('btn-zen-mode')?.addEventListener('click', () => {
+      document.body.classList.toggle('zen-mode');
+      const active = document.body.classList.contains('zen-mode');
+      document.getElementById('btn-zen-mode')?.classList.toggle('active', active);
+      window.ObsApp?.showToast(active ? 'Режим фокуса Zen включён (Alt+Z для выхода)' : 'Обычный режим');
+    });
+
     document.getElementById('btn-export-note-md')?.addEventListener('click', () => {
       if (!currentDoc) return;
       const content =

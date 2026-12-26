@@ -63,9 +63,11 @@ vault/
 
 ## 4. Клиентская PWA-архитектура (`web/`)
 
-- **`web/sw.js`**: кэширует shell-ресурсы (`obsidian-rs-shell-v11`, относительные `./` пути для корректной работы и в подкаталогах GitHub Pages) по стратегии network-first с откатом в кэш.
+- **`web/sw.js`**: кэширует shell-ресурсы (`obsidian-rs-shell-v12`, относительные `./` пути для корректной работы и в подкаталогах GitHub Pages) по стратегии network-first с откатом в кэш.
 - **`web/js/qr.js`**: автономный генератор SVG QR-кодов (ISO/IEC 18004, Byte-mode, ECC-L, версии 1–15) для переноса `#setup=...` на телефон без CDN.
 - **`web/js/rich.js`**: автономный рендерер формул LaTeX-lite (`$...$`, `$$...$$`) и SVG-диаграмм Mermaid-lite (`flowchart`/`graph`, `pie`, `sequenceDiagram`) без внешних зависимостей.
+- **`web/js/crypto.js`**: опциональное сквозное шифрование заметок (`PBKDF2-SHA256` 150k + `AES-256-GCM`, формат `OBSIDIAN_RS_E2EE:v1:...`), интегрированное в Google Диск и GitHub Sync 2.0.
+- **`web/js/search.js`**: клиентский инвертированный токен-индекс (RU/EN, префиксное совпадение, `tag:`, `folder:`, ранжирование и `<mark>`-подсветка).
 - **`web/js/db.js`**: обёртка над `IndexedDB` (`obsidian_rs_db` v3) со stores: `notes`, `friends`, `pendingNotes`, `pendingFriends`, `pendingAttachments`, `mediaCache`, `kvMeta`.
 - **`web/js/gdrive.js`**: интеграция Google Drive API v3 (OAuth 2.0 `drive.file`, корень `ObsidianRS`, delta-синк заметок/друзей/вложений и аудио `assets/*` до 10 МБ по `md5Checksum`, кэш в `mediaCache`, конфликт-копии, ссылка и QR-код `#setup=...` без токенов, таймер сессии и `prompt=none` refresh).
 - **`web/js/sync.js`**:

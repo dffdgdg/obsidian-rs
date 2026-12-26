@@ -7,6 +7,7 @@ window.ObsApp = (() => {
     if (!d?.meta?.path) return;
     notesDocsMap.set(d.meta.path.replace(/\.md$/i, '').toLowerCase(), d);
     if (d.meta.title) notesDocsMap.set(d.meta.title.toLowerCase(), d);
+    window.ObsSearch?.indexDoc?.(d);
   }
   let openTabs = [];
   let activeNotePath = null;
@@ -55,6 +56,7 @@ window.ObsApp = (() => {
       await window.ObsDB.replaceAllNotes(allDocs);
       notesDocsMap = new Map();
       for (const d of allDocs) indexDocIntoMap(d);
+      window.ObsSearch?.rebuild?.(allDocs);
       notesMeta = allDocs.map((d) => d.meta);
       tagsList = tags;
       renderTreeFromMeta();
@@ -78,6 +80,7 @@ window.ObsApp = (() => {
     const cached = await window.ObsDB.getAllNotes();
     notesDocsMap = new Map();
     for (const d of cached) indexDocIntoMap(d);
+    window.ObsSearch?.rebuild?.(cached);
     notesMeta = cached.map((c) => c.meta);
     const tagMap = new Map();
     for (const m of notesMeta) {
@@ -439,16 +442,20 @@ window.ObsApp = (() => {
       if (tagFilter) params.set('tag', tagFilter);
       hits = await window.ObsSync.apiFetch(`/api/search?${params.toString()}`);
     } catch {
-      const q = query.trim().toLowerCase();
-      const cached = await window.ObsDB.getAllNotes();
-      hits = cached
-        .filter((n) => {
-          if (tagFilter && !(n.meta.tags || []).includes(tagFilter)) return false;
-          if (!q) return true;
-          return n.meta.title.toLowerCase().includes(q) || n.content.toLowerCase().includes(q);
-        })
-        .slice(0, 30)
-        .map((n) => ({ path: n.path, title: n.meta.title, snippet: n.content.slice(0, 100) }));
+      if (window.ObsSearch && window.ObsSearch.size() > 0) {
+        hits = window.ObsSearch.search(query, { tag: tagFilter, limit: 30 });
+      } else {
+        const q = query.trim().toLowerCase();
+        const cached = await window.ObsDB.getAllNotes();
+        hits = cached
+          .filter((n) => {
+            if (tagFilter && !(n.meta.tags || []).includes(tagFilter)) return false;
+            if (!q) return true;
+            return n.meta.title.toLowerCase().includes(q) || n.content.toLowerCase().includes(q);
+          })
+          .slice(0, 30)
+          .map((n) => ({ path: n.path, title: n.meta.title, snippet: n.content.slice(0, 100) }));
+      }
     }
 
     box.classList.remove('hidden');
@@ -603,6 +610,12 @@ window.ObsApp = (() => {
       document.getElementById('btn-toggle-sidebar-desktop')?.classList.add('active');
     }
     document.getElementById('btn-toggle-sidebar-desktop')?.addEventListener('click', toggleDesktopSidebar);
+    document.getElementById('btn-open-shortcuts')?.addEventListener('click', () => {
+      document.getElementById('modal-shortcuts')?.classList.remove('hidden');
+    });
+    document.getElementById('btn-close-shortcuts')?.addEventListener('click', () => {
+      document.getElementById('modal-shortcuts')?.classList.add('hidden');
+    });
 
     document.getElementById('btn-theme-toggle')?.addEventListener('click', () => {
       const cur = document.documentElement.getAttribute('data-theme');
@@ -755,6 +768,11 @@ window.ObsApp = (() => {
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         document.querySelectorAll('.modal:not(.hidden)').forEach((m) => m.classList.add('hidden'));
+        return;
+      }
+      if (e.altKey && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        document.getElementById('btn-zen-mode')?.click();
         return;
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -978,6 +996,7 @@ window.ObsApp = (() => {
     window.ObsCalendar.bindEvents();
     window.ObsSync.bindEvents();
     window.ObsGDrive?.bindEvents?.();
+    window.ObsCrypto?.bindEvents?.();
 
     const isServerless = await window.ObsSync.detectBackendMode();
     if (isServerless) {

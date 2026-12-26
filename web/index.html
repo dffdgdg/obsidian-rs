@@ -38,6 +38,9 @@
         <button class="ribbon-btn" id="btn-toggle-sidebar-desktop" title="Скрыть/показать боковую панель (Ctrl+\)">
           <span class="ico" data-icon="panelLeft" data-icon-size="18"></span>
         </button>
+        <button class="ribbon-btn" id="btn-open-shortcuts" title="Горячие клавиши">
+          <span class="ico" data-icon="keyboard" data-icon-size="18"></span>
+        </button>
       </div>
       <div class="ribbon-bottom">
         <button class="ribbon-btn" data-view="sync" title="Синхронизация, телефон и Git">
@@ -185,6 +188,9 @@
               </button>
               <span id="voice-rec-timer" class="voice-rec-timer hidden">0:00</span>
               <input id="image-upload-input" type="file" accept="image/*" class="hidden" />
+              <button class="icon-btn" id="btn-zen-mode" title="Режим фокуса Zen (Alt+Z)">
+                <span data-icon="maximize" data-icon-size="16"></span>
+              </button>
               <button class="icon-btn" id="btn-export-note-md" title="Скачать заметку (.md)">
                 <span data-icon="download" data-icon-size="16"></span>
               </button>
@@ -668,6 +674,24 @@
             <div id="gh-log-box" class="log-box hidden"></div>
           </div>
 
+          <div class="card" id="e2ee-card">
+            <h3 class="card-h3-ico"><span data-icon="shield" data-icon-size="16"></span> Сквозное шифрование (E2EE, опционально)</h3>
+            <p class="muted">Шифрует текст заметок алгоритмом <code>AES-256-GCM</code> (<code>PBKDF2-SHA256</code>) прямо в браузере перед отправкой в Google Диск или GitHub. Мастер-пароль хранится только в оперативной памяти вкладки.</p>
+            <div id="e2ee-status-box" class="git-status-box">Выключено</div>
+            <div class="form-row" style="margin-top:10px;">
+              <div class="form-group">
+                <label>Мастер-пароль (мин. 6 символов)</label>
+                <input type="password" id="e2ee-pass-input" placeholder="Введите мастер-пароль..." autocomplete="off" />
+              </div>
+            </div>
+            <div class="btn-row">
+              <button class="btn primary" id="btn-e2ee-enable">Включить E2EE</button>
+              <button class="btn primary hidden" id="btn-e2ee-unlock">Разблокировать</button>
+              <button class="btn hidden" id="btn-e2ee-lock">Заблокировать</button>
+              <button class="btn danger hidden" id="btn-e2ee-disable">Выключить E2EE</button>
+            </div>
+          </div>
+
           <div class="card" id="wf-card">
             <h3 class="card-h3-ico"><span data-icon="globe" data-icon-size="16"></span> Cloudflare Worker (опционально)</h3>
             <p class="muted">Нужен только в облачном режиме, если хотите проксировать внешние <code>.ics</code> без CORS, публиковать read-only календарь друзьям или получать утренний дайджест в Telegram. Шаблон лежит в <code>cloudflare-worker/</code>.</p>
@@ -1053,11 +1077,34 @@
     </div>
   </div>
 
+  <!-- Keyboard Shortcuts Modal -->
+  <div id="modal-shortcuts" class="modal hidden">
+    <div class="modal-dialog compact">
+      <div class="modal-header">
+        <h3>Горячие клавиши</h3>
+        <button class="icon-btn" id="btn-close-shortcuts"><span data-icon="x" data-icon-size="16"></span></button>
+      </div>
+      <div class="modal-body shortcuts-list">
+        <div class="shortcut-row"><span>Палитра команд и поиск</span><kbd class="kbd-hint">Ctrl + K</kbd></div>
+        <div class="shortcut-row"><span>Сохранить заметку</span><kbd class="kbd-hint">Ctrl + S</kbd></div>
+        <div class="shortcut-row"><span>Боковая панель</span><kbd class="kbd-hint">Ctrl + \</kbd></div>
+        <div class="shortcut-row"><span>Режим фокуса Zen</span><kbd class="kbd-hint">Alt + Z</kbd></div>
+        <div class="shortcut-row"><span>Заметки / Календарь / Граф / База</span><kbd class="kbd-hint">Ctrl + 1..4</kbd></div>
+        <div class="shortcut-row"><span>Жирный / Курсив</span><kbd class="kbd-hint">Ctrl + B / I</kbd></div>
+        <div class="shortcut-row"><span>Slash-меню блоков (в Notion)</span><kbd class="kbd-hint">/</kbd></div>
+        <div class="shortcut-row"><span>Ссылка на заметку / Тег</span><kbd class="kbd-hint">[[ / #</kbd></div>
+        <div class="shortcut-row"><span>Закрыть окно</span><kbd class="kbd-hint">Esc</kbd></div>
+      </div>
+    </div>
+  </div>
+
   <div id="toast-container" class="toast-container"></div>
 
   <script src="./js/icons.js"></script>
   <script src="./js/qr.js"></script>
   <script src="./js/rich.js"></script>
+  <script src="./js/crypto.js"></script>
+  <script src="./js/search.js"></script>
   <script src="./js/db.js"></script>
   <script src="./js/markdown.js"></script>
   <script src="./js/blocks.js"></script>

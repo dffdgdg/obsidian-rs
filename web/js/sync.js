@@ -313,9 +313,18 @@ window.ObsSync = (() => {
       );
 
       const loadedNotes = [];
+      let lockedCount = 0;
       for (const item of mdBlobs) {
         const blob = await ghRequest(`/git/blobs/${item.sha}`, cfg);
-        const content = base64ToUtf8(blob.content);
+        const raw = base64ToUtf8(blob.content);
+        const dec = window.ObsCrypto?.decryptIfEncrypted
+          ? await window.ObsCrypto.decryptIfEncrypted(raw)
+          : { text: raw, locked: false };
+        if (dec.locked) {
+          lockedCount++;
+          continue;
+        }
+        const content = dec.text;
         loadedNotes.push({
           meta: window.ObsMarkdown.extractLocalMeta(item.path, content),
           content,
@@ -323,7 +332,9 @@ window.ObsSync = (() => {
           outgoing_links: []
         });
       }
-      await window.ObsDB.replaceAllNotes(loadedNotes);
+      if (lockedCount === 0 || loadedNotes.length > 0) {
+        await window.ObsDB.replaceAllNotes(loadedNotes);
+      }
 
       const loadedFriends = [];
       for (const item of friendBlobs) {
@@ -438,7 +449,10 @@ window.ObsSync = (() => {
       const nextManagedPaths = new Set();
 
       for (const n of notes) {
-        treeEntries.push({ path: n.path, mode: '100644', type: 'blob', content: n.content || '' });
+        const payload = window.ObsCrypto?.encryptIfEnabled
+          ? await window.ObsCrypto.encryptIfEnabled(n.content || '')
+          : (n.content || '');
+        treeEntries.push({ path: n.path, mode: '100644', type: 'blob', content: payload });
         nextManagedPaths.add(n.path);
       }
       for (const f of friends) {
