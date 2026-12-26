@@ -1401,6 +1401,114 @@ window.ObsApp = (() => {
       }
     });
 
+    const startInlineRename = (rowEl, currentLabel, onCommit) => {
+      const nameSpan = rowEl?.querySelector('.tree-name');
+      if (!nameSpan || rowEl.querySelector('.tree-rename-input')) return;
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.className = 'tree-rename-input';
+      input.value = currentLabel;
+      let done = false;
+      const finish = async (save) => {
+        if (done) return;
+        done = true;
+        const val = input.value.trim().replace(/[\\:*?"<>|]/g, '').replace(/^\/+|\/+$/g, '');
+        if (save && val && val !== currentLabel) {
+          await onCommit(val);
+        } else {
+          renderTreeFromMeta();
+        }
+      };
+      input.addEventListener('click', (ev) => ev.stopPropagation());
+      input.addEventListener('dblclick', (ev) => ev.stopPropagation());
+      input.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          finish(true);
+        } else if (ev.key === 'Escape') {
+          ev.preventDefault();
+          finish(false);
+        }
+      });
+      input.addEventListener('blur', () => finish(true));
+      rowEl.setAttribute('draggable', 'false');
+      nameSpan.replaceWith(input);
+      input.focus();
+      input.select();
+    };
+
+    const renameFolder = async (oldFolder, newName) => {
+      const parts = oldFolder.split('/');
+      parts[parts.length - 1] = newName;
+      const newFolder = parts.join('/');
+      if (newFolder === oldFolder) return;
+      const prefix = `${oldFolder}/`;
+      const affected = notesMeta.filter((m) => m.path.startsWith(prefix)).map((m) => m.path);
+      if (emptyFolders.has(oldFolder)) {
+        emptyFolders.delete(oldFolder);
+        emptyFolders.add(newFolder);
+        saveEmptyFolders();
+      }
+      for (const fp of Array.from(emptyFolders)) {
+        if (fp.startsWith(prefix)) {
+          emptyFolders.delete(fp);
+          emptyFolders.add(`${newFolder}/${fp.slice(prefix.length)}`);
+          saveEmptyFolders();
+        }
+      }
+      if (collapsedFolders.delete(oldFolder)) {
+        collapsedFolders.add(newFolder);
+        localStorage.setItem('obs_collapsed_folders', JSON.stringify(Array.from(collapsedFolders)));
+      }
+      for (const p of affected) {
+        await renameNote(p, `${newFolder}/${p.slice(prefix.length)}`);
+      }
+      renderTreeFromMeta();
+    };
+
+    fileTreeEl?.addEventListener('dblclick', (e) => {
+      const fileEl = e.target.closest('.tree-file[data-note-path]');
+      if (fileEl) {
+        e.preventDefault();
+        e.stopPropagation();
+        const oldPath = fileEl.dataset.notePath;
+        const dir = oldPath.includes('/') ? oldPath.split('/').slice(0, -1).join('/') : '';
+        const stem = oldPath.split('/').pop().replace(/\.md$/i, '');
+        startInlineRename(fileEl, stem, async (val) => {
+          const target = dir ? `${dir}/${val}.md` : `${val}.md`;
+          await renameNote(oldPath, target);
+        });
+        return;
+      }
+      const folderHdr = e.target.closest('.tree-folder-hdr[data-folder-path]');
+      if (folderHdr) {
+        e.preventDefault();
+        e.stopPropagation();
+        const oldFolder = folderHdr.dataset.folderPath;
+        const seg = oldFolder.split('/').pop();
+        startInlineRename(folderHdr, seg, async (val) => {
+          await renameFolder(oldFolder, val);
+        });
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'F2' || !activeNotePath || activeNotePath === '__new_tab__') return;
+      const active = document.activeElement;
+      if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable)) return;
+      const row = Array.from(fileTreeEl?.querySelectorAll('.tree-file[data-note-path]') || []).find(
+        (el) => el.dataset.notePath === activeNotePath
+      );
+      if (!row) return;
+      e.preventDefault();
+      const oldPath = activeNotePath;
+      const dir = oldPath.includes('/') ? oldPath.split('/').slice(0, -1).join('/') : '';
+      const stem = oldPath.split('/').pop().replace(/\.md$/i, '');
+      startInlineRename(row, stem, async (val) => {
+        await renameNote(oldPath, dir ? `${dir}/${val}.md` : `${val}.md`);
+      });
+    });
+
     const clearTreeDragMarks = () => {
       fileTreeEl?.classList.remove('drag-over-root');
       fileTreeEl?.querySelectorAll('.drag-over').forEach((el) => el.classList.remove('drag-over'));

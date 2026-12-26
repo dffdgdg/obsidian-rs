@@ -694,9 +694,76 @@ window.ObsBlocks = (() => {
     ta.style.height = Math.max(24, ta.scrollHeight) + 'px';
   }
 
+  let undoStack = [];
+  let redoStack = [];
+  let lastSnapshotMd = '';
+  let snapTimer = null;
+  let isApplyingHistory = false;
+  const MAX_HISTORY = 60;
+
+  function flushHistorySnapshot(md) {
+    if (snapTimer) {
+      clearTimeout(snapTimer);
+      snapTimer = null;
+    }
+    if (typeof md === 'string' && md !== lastSnapshotMd) {
+      undoStack.push(lastSnapshotMd);
+      if (undoStack.length > MAX_HISTORY) undoStack.shift();
+      redoStack = [];
+      lastSnapshotMd = md;
+    }
+  }
+
+  function applyHistoryMd(md) {
+    isApplyingHistory = true;
+    try {
+      docState = parseMarkdownToDoc(md);
+      lastSnapshotMd = md;
+      activeBlockId = null;
+      closeSlashMenu();
+      closeBlockAc();
+      renderBlocks();
+      if (onChangeCallback) onChangeCallback(md);
+    } finally {
+      isApplyingHistory = false;
+    }
+  }
+
+  function undo() {
+    flushHistorySnapshot(serializeDocToMarkdown(docState));
+    if (undoStack.length === 0) return false;
+    const cur = serializeDocToMarkdown(docState);
+    redoStack.push(cur);
+    const prev = undoStack.pop();
+    applyHistoryMd(prev);
+    return true;
+  }
+
+  function redo() {
+    if (redoStack.length === 0) return false;
+    const cur = serializeDocToMarkdown(docState);
+    undoStack.push(cur);
+    const next = redoStack.pop();
+    applyHistoryMd(next);
+    return true;
+  }
+
   function notifyChanged() {
+    const md = serializeDocToMarkdown(docState);
+    if (!isApplyingHistory) {
+      if (snapTimer) clearTimeout(snapTimer);
+      snapTimer = setTimeout(() => {
+        snapTimer = null;
+        if (md !== lastSnapshotMd) {
+          undoStack.push(lastSnapshotMd);
+          if (undoStack.length > MAX_HISTORY) undoStack.shift();
+          redoStack = [];
+          lastSnapshotMd = md;
+        }
+      }, 320);
+    }
     if (onChangeCallback) {
-      onChangeCallback(serializeDocToMarkdown(docState));
+      onChangeCallback(md);
     }
   }
 
@@ -1318,6 +1385,13 @@ window.ObsBlocks = (() => {
   function loadMarkdown(md, cb) {
     onChangeCallback = cb;
     docState = parseMarkdownToDoc(md);
+    if (snapTimer) {
+      clearTimeout(snapTimer);
+      snapTimer = null;
+    }
+    undoStack = [];
+    redoStack = [];
+    lastSnapshotMd = serializeDocToMarkdown(docState);
     activeBlockId = null;
     closeSlashMenu();
     closeBlockAc();
@@ -1331,6 +1405,21 @@ window.ObsBlocks = (() => {
   function bindEvents() {
     containerEl = document.getElementById('notion-blocks-list');
     if (!containerEl) return;
+
+    document.addEventListener('keydown', (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const notesView = document.getElementById('view-notes');
+      const notionPane = document.getElementById('pane-notion');
+      if (!notesView?.classList.contains('active') || notionPane?.classList.contains('hidden')) return;
+      const active = document.activeElement;
+      if (active && (active.tagName === 'INPUT' || active.tagName === 'SELECT' || active.tagName === 'TEXTAREA') && !containerEl.contains(active)) return;
+      const key = e.key.toLowerCase();
+      if (key === 'z' && !e.shiftKey) {
+        if (undo()) e.preventDefault();
+      } else if ((key === 'z' && e.shiftKey) || key === 'y') {
+        if (redo()) e.preventDefault();
+      }
+    });
 
     // Click unfocused block -> focus for live editing (unless clicking wikilink/tag/checkbox)
     containerEl.addEventListener('click', (e) => {
@@ -2211,6 +2300,8 @@ window.ObsBlocks = (() => {
     serializeDocToMarkdown,
     loadMarkdown,
     getMarkdown,
+    undo,
+    redo,
     openSlashMenu,
     closeSlashMenu,
     toggleSlashFromToolbar,

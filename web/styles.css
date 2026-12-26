@@ -29,6 +29,7 @@
   --tl-label-w: 156px;
   --sidebar-w: 252px;
   --ribbon-w: 42px;
+  --topbar-h: 37px;
   --editor-font-size: 14.5px;
   --editor-max-w: 720px;
   --kb-offset: 0px;
@@ -97,8 +98,10 @@ code {
 .spacer { flex: 1; }
 .full-width { width: 100%; }
 .svg-ico { display: inline-block; vertical-align: middle; flex-shrink: 0; }
-.mobile-only { display: none; }
-.desktop-only { display: inline-flex; }
+.mobile-only,
+.icon-btn.mobile-only { display: none !important; }
+.desktop-only,
+.icon-btn.desktop-only { display: inline-flex; }
 
 /* App Shell */
 .app-shell {
@@ -120,7 +123,7 @@ code {
   z-index: 32;
 }
 .ribbon-cap { flex-shrink: 0; }
-.ribbon-cap-top { height: 37px; border-bottom: 1px solid var(--border); }
+.ribbon-cap-top { height: var(--topbar-h); border-bottom: 1px solid var(--border); }
 .ribbon-cap-bottom { height: 40px; border-top: 1px solid var(--border); }
 .ribbon-body {
   flex: 1;
@@ -211,7 +214,7 @@ body.resizing-sidebar .sidebar { transition: none !important; }
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 37px;
+  height: var(--topbar-h);
   padding: 0 8px;
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
@@ -453,20 +456,32 @@ body.resizing-sidebar .sidebar { transition: none !important; }
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  min-height: 46px;
-  padding: 0 16px;
+  height: var(--topbar-h);
+  min-height: var(--topbar-h);
+  padding: 0 14px;
+  background: var(--bg-alt);
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow: hidden;
 }
 .view-header h2 {
   margin: 0;
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 600;
   letter-spacing: -0.015em;
+  white-space: nowrap;
 }
-.view-title-ico { display: flex; align-items: center; gap: 8px; }
-.view-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.view-header .btn { height: 26px; padding: 0 9px; font-size: 12px; }
+.view-header .icon-btn { width: 26px; height: 26px; }
+.view-header input[type="search"],
+.view-header select { height: 26px; font-size: 12px; padding: 0 8px; }
+.view-header .cal-tab { height: 24px; line-height: 24px; padding: 0 8px; font-size: 11.5px; }
+.view-header .clock-pill { height: 24px; font-size: 11.5px; padding: 0 7px; }
+.today-title-row { display: flex; align-items: baseline; gap: 8px; min-width: 0; white-space: nowrap; }
+.today-title-row .muted { font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; }
+.view-title-ico { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.view-controls { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; flex-shrink: 0; }
 
 /* Buttons, Inputs, Menus */
 .btn {
@@ -748,6 +763,8 @@ body.serverless-mode .pc-only-card { display: none !important; }
 .tabs-shell {
   display: flex;
   align-items: flex-end;
+  height: var(--topbar-h);
+  min-height: var(--topbar-h);
   background: var(--bg-alt);
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
@@ -1540,7 +1557,7 @@ body.serverless-mode .pc-only-card { display: none !important; }
   display: flex;
   align-items: center;
   gap: 2px;
-  height: 37px;
+  height: var(--topbar-h);
   margin: 0 -12px 12px;
   padding: 0 8px;
   background: var(--bg);
@@ -2235,6 +2252,20 @@ body.zen-mode .md-quickbar { display: none !important; }
 body.zen-mode .notion-page-canvas { max-width: 760px; }
 body.zen-mode .pane-preview > * { max-width: 760px; }
 
+.tree-rename-input {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  padding: 0 5px;
+  font-size: 12.5px;
+  font-family: inherit;
+  color: var(--text);
+  background: var(--bg-elev);
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  outline: none;
+}
+
 /* Bookmarks panel, empty folders & drag-and-drop move in file tree */
 #btn-bookmarks-toggle.active { background: var(--bg-active); color: var(--accent); }
 .bookmarks-panel-hdr {
@@ -2532,8 +2563,11 @@ body.tauri-app .sidebar-header { height: 37px; border-bottom: 1px solid var(--bo
     --shadow: 0 12px 32px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(255, 255, 255, 0.08);
     --shadow-sm: 0 4px 14px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.08);
   }
-  .desktop-only, .expand-sb-btn { display: none !important; }
-  .mobile-only { display: inline-flex; }
+  .desktop-only,
+  .icon-btn.desktop-only,
+  .expand-sb-btn { display: none !important; }
+  .mobile-only,
+  .icon-btn.mobile-only { display: inline-flex !important; }
   .app-shell { flex-direction: column; width: 100%; }
   .workspace { width: 100%; height: auto; flex: 1 1 0%; min-height: 0; }
   .mobile-topbar {
@@ -2654,7 +2688,8 @@ body.tauri-app .sidebar-header { height: 37px; border-bottom: 1px solid var(--bo
   .editor-split.mode-split .pane-preview { display: none; }
   .editor-statusbar { display: none; }
 
-  .view-header { padding: 8px 12px; min-height: 44px; }
+  .view-header { height: auto; min-height: 44px; padding: 8px 12px; flex-wrap: wrap; overflow: visible; }
+  .view-controls { flex-wrap: wrap; }
   .cal-subtabs { order: 3; width: 100%; display: flex; }
   .cal-tab { flex: 1; text-align: center; }
   .clock-pill { display: none; }
