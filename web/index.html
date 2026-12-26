@@ -793,6 +793,19 @@
             <div id="wf-log-box" class="log-box hidden"></div>
           </div>
 
+          <div class="card" id="upd-card">
+            <h3 class="card-h3-ico"><span data-icon="refresh" data-icon-size="16"></span> Обновления приложения</h3>
+            <p class="muted">Текущая версия: <strong id="upd-current-version">v1.0.4</strong>. Новые сборки проверяются автоматически через GitHub Releases.</p>
+            <div id="upd-status-box" class="git-status-box">Нажмите «Проверить обновления»</div>
+            <label class="checkbox-inline" style="margin-top:10px;">
+              <input type="checkbox" id="upd-auto-check" checked /> Проверять обновления при запуске
+            </label>
+            <div class="btn-row">
+              <button type="button" class="btn" id="btn-upd-check"><span data-icon="refresh" data-icon-size="14"></span> Проверить обновления</button>
+              <button type="button" class="btn primary hidden" id="btn-upd-install"><span data-icon="download" data-icon-size="14"></span> Скачать</button>
+            </div>
+          </div>
+
           <div class="card">
             <h3 class="card-h3-ico"><span data-icon="archive" data-icon-size="16"></span> Резервная копия / Обмен через облако</h3>
             <p class="muted">Экспортируйте или импортируйте весь Vault (заметки + друзей) одним JSON-пакетом.</p>
@@ -1218,6 +1231,17 @@
     </button>
   </div>
 
+  <div id="update-banner" class="update-banner hidden" role="status" aria-live="polite">
+    <div class="upd-banner-text">
+      <strong id="upd-banner-title">Доступно обновление</strong>
+      <div id="upd-banner-sub" class="muted">Нажмите «Обновить», чтобы применить</div>
+    </div>
+    <button type="button" class="btn primary small" id="btn-upd-banner-go">Обновить</button>
+    <button type="button" class="icon-btn" id="btn-upd-banner-close" aria-label="Скрыть">
+      <span data-icon="x" data-icon-size="14"></span>
+    </button>
+  </div>
+
   <div id="toast-container" class="toast-container"></div>
 
   <script src="./js/icons.js"></script>
@@ -1234,6 +1258,7 @@
   <script src="./js/database.js"></script>
   <script src="./js/editor.js"></script>
   <script src="./js/split.js"></script>
+  <script src="./js/updater.js"></script>
   <script src="./js/calendar.js"></script>
   <script src="./js/app.js"></script>
 </body>

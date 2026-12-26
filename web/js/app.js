@@ -1366,6 +1366,7 @@ window.ObsApp = (() => {
     window.ObsSync.bindEvents();
     window.ObsGDrive?.bindEvents?.();
     window.ObsCrypto?.bindEvents?.();
+    window.ObsUpdater?.bindEvents?.();
 
     const isServerless = await window.ObsSync.detectBackendMode();
     if (isServerless) {

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'obsidian-rs-shell-v26';
+const CACHE_NAME = 'obsidian-rs-shell-v27';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -19,6 +19,7 @@ const SHELL_ASSETS = [
   './js/database.js',
   './js/editor.js',
   './js/split.js',
+  './js/updater.js',
   './js/calendar.js',
   './js/app.js'
 ];
@@ -28,6 +29,12 @@ self.addEventListener('install', (event) => {
     caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_ASSETS))
   );
   self.skipWaiting();
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data?.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener('activate', (event) => {
