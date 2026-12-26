@@ -14,18 +14,102 @@ window.ObsApp = (() => {
   let navHistory = [];
   let navIndex = -1;
   let collapsedFolders = new Set(JSON.parse(localStorage.getItem('obs_collapsed_folders') || '[]'));
-  let pinnedNotes = new Set(JSON.parse(localStorage.getItem('obs_pinned_notes') || '[]'));
-
-  function savePinnedNotes() {
-    localStorage.setItem('obs_pinned_notes', JSON.stringify(Array.from(pinnedNotes)));
+  let emptyFolders = new Set(JSON.parse(localStorage.getItem('obs_empty_folders') || '[]'));
+  const rawBookmarks = localStorage.getItem('obs_bookmarks');
+  const initBookmarks = rawBookmarks !== null
+    ? JSON.parse(rawBookmarks || '[]')
+    : JSON.parse(localStorage.getItem('obs_pinned_notes') || '[]');
+  let bookmarks = new Set(initBookmarks);
+  if (rawBookmarks === null && initBookmarks.length > 0) {
+    localStorage.setItem('obs_bookmarks', JSON.stringify(initBookmarks));
   }
 
-  function togglePinNote(path) {
-    if (!path) return;
-    if (pinnedNotes.has(path)) pinnedNotes.delete(path);
-    else pinnedNotes.add(path);
-    savePinnedNotes();
-    renderTreeFromMeta();
+  function saveEmptyFolders() {
+    localStorage.setItem('obs_empty_folders', JSON.stringify(Array.from(emptyFolders)));
+  }
+
+  function saveBookmarks() {
+    localStorage.setItem('obs_bookmarks', JSON.stringify(Array.from(bookmarks)));
+  }
+
+  function toggleBookmark(path) {
+    if (!path || path === '__new_tab__') return;
+    if (bookmarks.has(path)) bookmarks.delete(path);
+    else bookmarks.add(path);
+    saveBookmarks();
+    renderBookmarksList();
+  }
+
+  function renderBookmarksList() {
+    const listEl = document.getElementById('bookmarks-list');
+    const curBtn = document.getElementById('btn-bookmark-current');
+    if (curBtn) {
+      const canBookmark = activeNotePath && activeNotePath !== '__new_tab__';
+      curBtn.disabled = !canBookmark;
+      curBtn.textContent = canBookmark && bookmarks.has(activeNotePath) ? 'Убрать текущую' : '+ Текущую';
+    }
+    if (!listEl) return;
+    const valid = Array.from(bookmarks).filter((p) => notesMeta.some((m) => m.path === p));
+    if (valid.length === 0) {
+      listEl.innerHTML = '<div class="muted">Закладок пока нет. Откройте заметку и нажмите «+ Текущую».</div>';
+      return;
+    }
+    listEl.innerHTML = valid
+      .map((p) => {
+        const meta = notesMeta.find((m) => m.path === p);
+        const title = meta?.title || p.split('/').pop().replace(/\.md$/i, '');
+        const activeCls = p === activeNotePath ? 'active' : '';
+        return `
+          <div class="bookmark-row ${activeCls}" data-bookmark-open="${window.ObsMarkdown.escHtml(p)}" title="${window.ObsMarkdown.escHtml(p)}">
+            ${window.ObsIcons.svg('bookmark', 13)}
+            <span class="tree-name">${window.ObsMarkdown.escHtml(title)}</span>
+            <button type="button" class="bookmark-del-btn" data-bookmark-del="${window.ObsMarkdown.escHtml(p)}" title="Убрать из закладок" aria-label="Убрать из закладок">${window.ObsIcons.svg('x', 12)}</button>
+          </div>`;
+      })
+      .join('');
+  }
+
+  function getAllKnownFolderPaths() {
+    const set = new Set();
+    for (const m of notesMeta) {
+      const parts = m.path.split('/');
+      let acc = '';
+      for (let i = 0; i < parts.length - 1; i++) {
+        acc = acc ? `${acc}/${parts[i]}` : parts[i];
+        set.add(acc);
+      }
+    }
+    for (const fp of emptyFolders) {
+      const clean = String(fp || '').replace(/^\/+|\/+$/g, '');
+      if (!clean) continue;
+      const parts = clean.split('/');
+      let acc = '';
+      for (const seg of parts) {
+        acc = acc ? `${acc}/${seg}` : seg;
+        set.add(acc);
+      }
+    }
+    return set;
+  }
+
+  function nextUntitledNotePath() {
+    const existing = new Set(notesMeta.map((m) => m.path.toLowerCase()));
+    if (!existing.has('без названия.md')) return 'Без названия.md';
+    for (let i = 1; i < 1000; i++) {
+      const candidate = `Без названия ${i}.md`;
+      if (!existing.has(candidate.toLowerCase())) return candidate;
+    }
+    return `Без названия ${Date.now()}.md`;
+  }
+
+  function nextUntitledFolderPath() {
+    const existing = new Set(Array.from(getAllKnownFolderPaths()).map((p) => p.toLowerCase()));
+    if (!existing.has('новая папка')) return 'Новая папка';
+    for (let i = 1; i < 1000; i++) {
+      const candidate = `Новая папка ${i}`;
+      if (!existing.has(candidate.toLowerCase())) return candidate;
+    }
+    return `Новая папка ${Date.now()}`;
   }
 
   function localYmd(d = new Date()) {
@@ -253,18 +337,26 @@ window.ObsApp = (() => {
 
   function buildTreeObject(metaList) {
     const root = { name: 'Vault', path: '', is_dir: true, dirs: new Map(), files: [] };
-    for (const m of metaList) {
-      const parts = m.path.split('/');
+    const ensureDir = (folderPath) => {
+      const parts = String(folderPath || '').split('/').filter(Boolean);
       let curr = root;
       let acc = '';
-      for (let i = 0; i < parts.length - 1; i++) {
-        const seg = parts[i];
+      for (const seg of parts) {
         acc = acc ? `${acc}/${seg}` : seg;
         if (!curr.dirs.has(seg)) {
           curr.dirs.set(seg, { name: seg, path: acc, is_dir: true, dirs: new Map(), files: [] });
         }
         curr = curr.dirs.get(seg);
       }
+      return curr;
+    };
+    for (const fp of emptyFolders) {
+      ensureDir(fp);
+    }
+    for (const m of metaList) {
+      const parts = m.path.split('/');
+      const dirPath = parts.slice(0, -1).join('/');
+      const curr = dirPath ? ensureDir(dirPath) : root;
       curr.files.push({ name: parts[parts.length - 1], path: m.path, title: m.title });
     }
     return root;
@@ -277,12 +369,10 @@ window.ObsApp = (() => {
 
     const renderFileRow = (f) => {
       const activeCls = f.path === activeNotePath ? 'active' : '';
-      const isPinned = pinnedNotes.has(f.path);
       return `
         <div class="tree-file ${activeCls}" data-note-path="${window.ObsMarkdown.escHtml(f.path)}" draggable="true" title="Перетащите на папку, чтобы переместить, или в редактор для сплита">
           ${window.ObsIcons.svg('fileText', 14)}
           <span class="tree-name">${window.ObsMarkdown.escHtml(f.title)}</span>
-          <button type="button" class="tree-pin-btn ${isPinned ? 'pinned' : ''}" data-pin-path="${window.ObsMarkdown.escHtml(f.path)}" title="${isPinned ? 'Открепить' : 'Закрепить вверху'}" aria-label="${isPinned ? 'Открепить' : 'Закрепить'}">${window.ObsIcons.svg('star', 12)}</button>
         </div>
       `;
     };
@@ -292,12 +382,17 @@ window.ObsApp = (() => {
       const sortedDirs = Array.from(node.dirs.values()).sort((a, b) => a.name.localeCompare(b.name));
       for (const d of sortedDirs) {
         const isCollapsed = collapsedFolders.has(d.path);
+        const isEmpty = d.dirs.size === 0 && d.files.length === 0;
+        const delBtn = isEmpty
+          ? `<button type="button" class="tree-folder-del-btn" data-del-folder="${window.ObsMarkdown.escHtml(d.path)}" title="Удалить пустую папку" aria-label="Удалить пустую папку">${window.ObsIcons.svg('x', 12)}</button>`
+          : '';
         parts.push(`
           <div class="tree-folder">
             <div class="tree-folder-hdr" data-folder-path="${window.ObsMarkdown.escHtml(d.path)}">
               ${window.ObsIcons.svg(isCollapsed ? 'chevronRight' : 'chevronDown', 13)}
               ${window.ObsIcons.svg(isCollapsed ? 'folder' : 'folderOpen', 14)}
               <span class="tree-name">${window.ObsMarkdown.escHtml(d.name)}</span>
+              ${delBtn}
             </div>
             <div class="tree-children ${isCollapsed ? 'collapsed' : ''}">
               ${renderNode(d)}
@@ -310,12 +405,8 @@ window.ObsApp = (() => {
       return parts.join('');
     };
 
-    const pinnedMeta = notesMeta.filter((m) => pinnedNotes.has(m.path));
-    const pinnedHtml = pinnedMeta.length
-      ? `<div class="tree-pinned-section"><div class="tree-section-label">Закреплённые</div>${pinnedMeta.map(renderFileRow).join('')}</div>`
-      : '';
-
-    container.innerHTML = pinnedHtml + (renderNode(tree) || '<div class="muted">Нет заметок</div>');
+    container.innerHTML = renderNode(tree) || '<div class="muted">Нет заметок</div>';
+    renderBookmarksList();
   }
 
   function renderTagsList() {
@@ -562,7 +653,7 @@ window.ObsApp = (() => {
 
     openTabs = openTabs.filter((t) => t !== path);
     navHistory = navHistory.filter((t) => t !== path);
-    if (pinnedNotes.delete(path)) savePinnedNotes();
+    if (bookmarks.delete(path)) saveBookmarks();
     window.ObsSplit?.handleNoteDeleted?.(path);
     if (navIndex >= navHistory.length) navIndex = navHistory.length - 1;
     updateNavButtons();
@@ -584,9 +675,9 @@ window.ObsApp = (() => {
       });
       openTabs = openTabs.map((t) => (t === fromPath ? doc.meta.path : t));
       navHistory = navHistory.map((t) => (t === fromPath ? doc.meta.path : t));
-      if (pinnedNotes.delete(fromPath)) {
-        pinnedNotes.add(doc.meta.path);
-        savePinnedNotes();
+      if (bookmarks.delete(fromPath)) {
+        bookmarks.add(doc.meta.path);
+        saveBookmarks();
       }
       window.ObsSplit?.handleNoteRenamed?.(fromPath, doc.meta.path);
       activeNotePath = doc.meta.path;
@@ -649,9 +740,9 @@ window.ObsApp = (() => {
         await window.ObsSync.refreshPendingBadge();
         openTabs = openTabs.map((t) => (t === fromPath ? cleanTo : t));
         navHistory = navHistory.map((t) => (t === fromPath ? cleanTo : t));
-        if (pinnedNotes.delete(fromPath)) {
-          pinnedNotes.add(cleanTo);
-          savePinnedNotes();
+        if (bookmarks.delete(fromPath)) {
+          bookmarks.add(cleanTo);
+          saveBookmarks();
         }
         window.ObsSplit?.handleNoteRenamed?.(fromPath, cleanTo);
         activeNotePath = cleanTo;
@@ -828,11 +919,49 @@ window.ObsApp = (() => {
 
     document.querySelectorAll('.subtab-btn[data-side-tab]').forEach((b) => {
       b.addEventListener('click', () => {
+        document.getElementById('btn-bookmarks-toggle')?.classList.remove('active');
         document.querySelectorAll('.subtab-btn').forEach((x) => x.classList.remove('active'));
         document.querySelectorAll('.side-panel').forEach((p) => p.classList.remove('active'));
         b.classList.add('active');
         document.getElementById(`side-panel-${b.dataset.sideTab}`)?.classList.add('active');
       });
+    });
+
+    document.getElementById('btn-bookmarks-toggle')?.addEventListener('click', () => {
+      const btn = document.getElementById('btn-bookmarks-toggle');
+      const panel = document.getElementById('side-panel-bookmarks');
+      const willOpen = !panel?.classList.contains('active');
+      document.querySelectorAll('.side-panel').forEach((p) => p.classList.remove('active'));
+      if (willOpen) {
+        btn?.classList.add('active');
+        panel?.classList.add('active');
+        renderBookmarksList();
+      } else {
+        btn?.classList.remove('active');
+        document.querySelector('.subtab-btn.active')?.dataset?.sideTab
+          ? document.getElementById(`side-panel-${document.querySelector('.subtab-btn.active').dataset.sideTab}`)?.classList.add('active')
+          : document.getElementById('side-panel-files')?.classList.add('active');
+      }
+    });
+
+    document.getElementById('btn-bookmark-current')?.addEventListener('click', () => {
+      if (activeNotePath && activeNotePath !== '__new_tab__') toggleBookmark(activeNotePath);
+    });
+
+    document.getElementById('bookmarks-list')?.addEventListener('click', (e) => {
+      const delBtn = e.target.closest('[data-bookmark-del]');
+      if (delBtn) {
+        e.stopPropagation();
+        bookmarks.delete(delBtn.dataset.bookmarkDel);
+        saveBookmarks();
+        renderBookmarksList();
+        return;
+      }
+      const row = e.target.closest('[data-bookmark-open]');
+      if (row) {
+        openNote(row.dataset.bookmarkOpen);
+        switchView('notes');
+      }
     });
 
     document.getElementById('btn-open-sidebar')?.addEventListener('click', openMobileSidebar);
@@ -961,19 +1090,7 @@ window.ObsApp = (() => {
 
     // Collapse / Expand All Folders button in file tree
     document.getElementById('btn-toggle-folders')?.addEventListener('click', () => {
-      const allFolders = [];
-      const seen = new Set();
-      for (const m of notesMeta) {
-        const parts = m.path.split('/');
-        let acc = '';
-        for (let i = 0; i < parts.length - 1; i++) {
-          acc = acc ? `${acc}/${parts[i]}` : parts[i];
-          if (!seen.has(acc)) {
-            seen.add(acc);
-            allFolders.push(acc);
-          }
-        }
-      }
+      const allFolders = Array.from(getAllKnownFolderPaths());
       if (allFolders.length === 0) return;
       const anyExpanded = allFolders.some((f) => !collapsedFolders.has(f));
       if (anyExpanded) allFolders.forEach((f) => collapsedFolders.add(f));
@@ -1226,36 +1343,42 @@ window.ObsApp = (() => {
     document.getElementById('btn-empty-calendar')?.addEventListener('click', () => switchView('calendar'));
 
     const promptNewNote = async () => {
-      const name = prompt('Путь или название заметки (например: Идеи/Проект):');
-      if (!name || !name.trim()) return;
-      const title = name.trim().split('/').pop().replace(/\.md$/i, '');
-      await createAndOpenNote(name.trim(), `# ${title}\n\n`);
+      const path = nextUntitledNotePath();
+      const title = path.replace(/\.md$/i, '');
+      await createAndOpenNote(path, `# ${title}\n\n`);
       switchView('notes');
     };
     document.getElementById('btn-new-note')?.addEventListener('click', promptNewNote);
     document.getElementById('btn-empty-new')?.addEventListener('click', promptNewNote);
 
     document.getElementById('btn-new-folder')?.addEventListener('click', async () => {
-      const path = prompt('Название папки (например: Работа/Проекты):');
-      if (!path || !path.trim()) return;
+      const folderPath = nextUntitledFolderPath();
+      emptyFolders.add(folderPath);
+      collapsedFolders.delete(folderPath);
+      saveEmptyFolders();
+      localStorage.setItem('obs_collapsed_folders', JSON.stringify(Array.from(collapsedFolders)));
+      renderTreeFromMeta();
+      showToast(`Создана папка «${folderPath}»`);
       try {
         await window.ObsSync.apiFetch('/api/folders', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ path: path.trim() })
+          body: JSON.stringify({ path: folderPath })
         });
-        await refreshMetadataOnly();
-      } catch (err) {
-        showToast(err.message);
-      }
+      } catch {}
     });
 
     const fileTreeEl = document.getElementById('file-tree');
     fileTreeEl?.addEventListener('click', (e) => {
-      const pinBtn = e.target.closest('[data-pin-path]');
-      if (pinBtn) {
+      const delFld = e.target.closest('[data-del-folder]');
+      if (delFld) {
         e.stopPropagation();
-        togglePinNote(pinBtn.dataset.pinPath);
+        const fp = delFld.dataset.delFolder;
+        emptyFolders.delete(fp);
+        collapsedFolders.delete(fp);
+        saveEmptyFolders();
+        localStorage.setItem('obs_collapsed_folders', JSON.stringify(Array.from(collapsedFolders)));
+        renderTreeFromMeta();
         return;
       }
       const folderHdr = e.target.closest('.tree-folder-hdr');
@@ -1805,7 +1928,7 @@ function initTauriWindowControls() {
     reloadFromCache,
     closeMobileSidebar,
     expandTemplateVars,
-    togglePinNote,
+    toggleBookmark,
     getNotesMetaList: () => notesMeta,
     getNotesDocsMap: () => notesDocsMap,
     indexDoc: indexDocIntoMap,

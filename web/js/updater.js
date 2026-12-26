@@ -1,5 +1,5 @@
 window.ObsUpdater = (() => {
-  const APP_VERSION = '2.2.0';
+  const APP_VERSION = '2.3.0';
   const REPO = 'dffdgdg/tempo';
   const AUTO_KEY = 'obs_auto_check_updates';
   const LAST_CHECK_KEY = 'obs_last_update_check';
@@ -61,7 +61,12 @@ window.ObsUpdater = (() => {
     if (installBtn) {
       installBtn.classList.toggle('hidden', !pendingUpdate);
       if (pendingUpdate) {
-        installBtn.textContent = pendingUpdate.kind === 'sw' ? 'Обновить сейчас' : `Скачать v${pendingUpdate.version}`;
+        if (pendingUpdate.kind === 'sw') installBtn.textContent = 'Обновить сейчас';
+        else if (pendingUpdate.kind === 'desktop' && String(pendingUpdate.url || '').toLowerCase().endsWith('.exe')) {
+          installBtn.textContent = `Обновить до v${pendingUpdate.version}`;
+        } else {
+          installBtn.textContent = `Скачать v${pendingUpdate.version}`;
+        }
       }
     }
   }
@@ -113,6 +118,29 @@ window.ObsUpdater = (() => {
       }
       window.location.reload();
       return;
+    }
+    if (
+      pendingUpdate.kind === 'desktop' &&
+      String(pendingUpdate.url || '').toLowerCase().endsWith('.exe') &&
+      window.__TAURI__?.core?.invoke
+    ) {
+      const btn = document.getElementById('btn-upd-install');
+      const bBtn = document.getElementById('btn-upd-banner-go');
+      if (btn) btn.disabled = true;
+      if (bBtn) bBtn.disabled = true;
+      setStatus(`Скачиваю v${pendingUpdate.version}… приложение перезапустится автоматически`, true);
+      window.ObsApp?.showToast?.(`Скачиваю Tempo v${pendingUpdate.version}…`);
+      try {
+        await window.__TAURI__.core.invoke('install_desktop_update', { url: pendingUpdate.url });
+        return;
+      } catch (err) {
+        if (btn) btn.disabled = false;
+        if (bBtn) bBtn.disabled = false;
+        const msg = String(err || '');
+        if (!msg.includes('not found') && !msg.includes('unknown')) {
+          setStatus(`Автоустановка не удалась: ${msg}`, true);
+        }
+      }
     }
     hideBanner();
     await openReleaseUrl(pendingUpdate.url);
@@ -196,7 +224,7 @@ window.ObsUpdater = (() => {
           version: latest.version,
           tag: latest.tag,
           url: latest.url,
-          label: plat === 'desktop' ? 'Скачать установщик Windows (.exe)' : 'Скачать новый APK'
+          label: plat === 'desktop' ? 'Нажмите, чтобы обновить и перезапустить Tempo' : 'Скачать новый APK'
         };
         setStatus(`Доступна новая версия: v${latest.version} (текущая v${curVer})`, true);
         const dismissed = localStorage.getItem(DISMISSED_KEY);

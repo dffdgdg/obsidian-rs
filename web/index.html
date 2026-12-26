@@ -43,6 +43,9 @@
           <button type="button" class="icon-btn" id="btn-quick-switcher" title="Поиск и команды (Ctrl+K)" aria-label="Поиск">
             <span data-icon="search" data-icon-size="15"></span>
           </button>
+          <button type="button" class="icon-btn" id="btn-bookmarks-toggle" title="Закладки" aria-label="Закладки">
+            <span data-icon="bookmark" data-icon-size="15"></span>
+          </button>
         </div>
         <div class="sidebar-actions">
           <button type="button" class="icon-btn desktop-only" id="btn-toggle-sidebar-desktop" title="Свернуть панель (Ctrl+\)" aria-label="Свернуть панель">
@@ -89,6 +92,14 @@
 
       <div id="side-panel-now" class="side-panel">
         <div id="sidebar-friends-now" class="sidebar-friends-now"></div>
+      </div>
+
+      <div id="side-panel-bookmarks" class="side-panel">
+        <div class="bookmarks-panel-hdr">
+          <span class="tree-section-label">Закладки</span>
+          <button type="button" class="btn small" id="btn-bookmark-current">+ Текущую</button>
+        </div>
+        <div id="bookmarks-list" class="bookmarks-list"></div>
       </div>
 
       <div class="sidebar-footer">
@@ -785,7 +796,7 @@
               <div class="settings-card" id="upd-card">
                 <div class="setting-row">
                   <div class="setting-info">
-                    <div class="setting-name">Версия <span id="upd-current-version">v2.2.0</span></div>
+                    <div class="setting-name">Версия <span id="upd-current-version">v2.3.0</span></div>
                     <div class="setting-desc" id="upd-status-box">Новые сборки проверяются через GitHub Releases</div>
                     <a href="https://github.com/dffdgdg/tempo/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer" class="setting-link">Список изменений</a>
                   </div>

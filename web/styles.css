@@ -2235,21 +2235,32 @@ body.zen-mode .md-quickbar { display: none !important; }
 body.zen-mode .notion-page-canvas { max-width: 760px; }
 body.zen-mode .pane-preview > * { max-width: 760px; }
 
-/* Pinned notes & drag-and-drop move in file tree */
-.tree-pinned-section {
-  margin-bottom: 8px;
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--border);
+/* Bookmarks panel, empty folders & drag-and-drop move in file tree */
+#btn-bookmarks-toggle.active { background: var(--bg-active); color: var(--accent); }
+.bookmarks-panel-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 2px 2px 8px;
 }
-.tree-section-label {
-  font-size: 10.5px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--text-muted);
-  padding: 2px 8px 4px;
+.bookmarks-list { display: flex; flex-direction: column; gap: 2px; }
+.bookmark-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 6px 0 8px;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font-size: 13px;
+  cursor: pointer;
 }
-.tree-pin-btn {
+.bookmark-row:hover { background: var(--bg-hover); color: var(--text); }
+.bookmark-row.active { background: var(--bg-active); color: var(--text); font-weight: 500; }
+.bookmark-row .svg-ico { color: var(--accent); flex-shrink: 0; }
+.bookmark-del-btn,
+.tree-folder-del-btn {
   margin-left: auto;
   display: inline-flex;
   align-items: center;
@@ -2264,12 +2275,19 @@ body.zen-mode .pane-preview > * { max-width: 760px; }
   cursor: pointer;
   opacity: 0;
   flex-shrink: 0;
-  transition: opacity 0.1s, color 0.1s, background 0.1s;
 }
-.tree-file:hover .tree-pin-btn,
-.tree-pin-btn.pinned { opacity: 1; }
-.tree-pin-btn.pinned { color: var(--accent); }
-.tree-pin-btn:hover { background: var(--bg-active); color: var(--accent); }
+.bookmark-row:hover .bookmark-del-btn,
+.tree-folder-hdr:hover .tree-folder-del-btn { opacity: 1; }
+.bookmark-del-btn:hover,
+.tree-folder-del-btn:hover { background: var(--red-soft); color: var(--red); }
+.tree-section-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  padding: 2px 4px;
+}
 .tree-folder-hdr.drag-over {
   background: var(--accent-soft) !important;
   outline: 1px dashed var(--accent);
