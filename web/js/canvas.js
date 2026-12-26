@@ -421,10 +421,13 @@ window.ObsCanvas = (() => {
     ta.style.top = `${Math.max(8, Math.min(r.height - 80, sy))}px`;
     ta.style.width = `${Math.max(150, bounds.w * view.zoom)}px`;
     ta.style.height = `${Math.max(46, bounds.h * view.zoom)}px`;
-    ta.placeholder = el.type === 'text' ? 'Введите текст…' : 'Подпись фигуры…';
+    ta.placeholder = el.type === 'text' ? 'Текст… (Esc — отмена)' : 'Подпись фигуры…';
     stageEl.appendChild(ta);
-    ta.focus();
-    ta.select();
+    const createdAt = Date.now();
+    requestAnimationFrame(() => {
+      ta.focus();
+      if (el.text) ta.select();
+    });
 
     let done = false;
     const finish = (commit) => {
@@ -435,6 +438,7 @@ window.ObsCanvas = (() => {
       if (commit) {
         if (el.type === 'text' && !val && isNewText) {
           b.elements = b.elements.filter((x) => x.id !== el.id);
+          if (selectedId === el.id) selectedId = null;
         } else {
           pushHistory();
           el.text = val;
@@ -443,17 +447,27 @@ window.ObsCanvas = (() => {
         scheduleSave();
       } else if (isNewText && el.type === 'text') {
         b.elements = b.elements.filter((x) => x.id !== el.id);
+        if (selectedId === el.id) selectedId = null;
         render();
       }
     };
+    ta.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+    ta.addEventListener('mousedown', (ev) => ev.stopPropagation());
     ta.addEventListener('keydown', (ev) => {
+      ev.stopPropagation();
       if (ev.key === 'Escape') { ev.preventDefault(); finish(false); }
       else if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey || el.type !== 'text')) {
         ev.preventDefault();
         finish(true);
       }
     });
-    ta.addEventListener('blur', () => finish(true));
+    ta.addEventListener('blur', () => {
+      if (Date.now() - createdAt < 220) {
+        requestAnimationFrame(() => { if (!done) ta.focus(); });
+        return;
+      }
+      finish(true);
+    });
   }
 
   function deleteSelected() {
@@ -789,13 +803,14 @@ window.ObsCanvas = (() => {
       }
 
       if (tool === 'text') {
+        e.preventDefault();
         pushHistory();
         const el = { id: uid(), type: 'text', x: wp.x, y: wp.y, color: strokeColor, fontSize: 16, text: '' };
         b.elements.push(el);
-        selectedId = el.id;
+        selectedId = null;
         render();
-        openInlineTextEditor(el, true);
         setTool('select');
+        setTimeout(() => openInlineTextEditor(el, true), 0);
         return;
       }
 
@@ -810,7 +825,7 @@ window.ObsCanvas = (() => {
       }
       if (el) {
         b.elements.push(el);
-        selectedId = el.id;
+        selectedId = null;
         interaction = { mode: 'draw', el, start: wp };
         stageEl.setPointerCapture?.(e.pointerId);
         render();

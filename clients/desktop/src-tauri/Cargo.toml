@@ -1,6 +1,6 @@
 [package]
 name = "obsidian-rs-desktop"
-version = "2.7.1"
+version = "2.7.2"
 description = "Tempo Desktop (Tauri 2 shell over shared web/)"
 edition = "2021"
 
