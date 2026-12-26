@@ -50,8 +50,19 @@ window.ObsApp = (() => {
     calendar: 'Календарь',
     database: 'База и Канбан',
     graph: 'Граф связей',
-    sync: 'Синхронизация'
+    sync: 'Настройки'
   };
+  let lastNonSettingsView = 'notes';
+
+  function openSettingsTab(tabName = 'general') {
+    document.querySelectorAll('.settings-nav-item[data-set-tab]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.setTab === tabName);
+    });
+    document.querySelectorAll('.settings-pane[data-set-pane]').forEach((p) => {
+      p.classList.toggle('active', p.dataset.setPane === tabName);
+    });
+    localStorage.setItem('obs_settings_tab', tabName);
+  }
 
   function closeMobileOverlays() {
     document.getElementById('mobile-fab-menu')?.classList.add('hidden');
@@ -62,6 +73,7 @@ window.ObsApp = (() => {
   }
 
   function switchView(viewName) {
+    if (viewName !== 'sync') lastNonSettingsView = viewName;
     document.body.dataset.view = viewName;
     closeMobileOverlays();
     document.getElementById('sidebar-backdrop')?.classList.add('hidden');
@@ -83,7 +95,15 @@ window.ObsApp = (() => {
     if (viewName === 'graph') window.ObsGraph.loadAndRender();
     if (viewName === 'database') window.ObsDatabase.loadAndRender();
     if (viewName === 'calendar') window.ObsCalendar.refreshData();
-    if (viewName === 'sync') window.ObsSync.initSyncView();
+    if (viewName === 'sync') {
+      const themeSel = document.getElementById('set-theme-select');
+      if (themeSel) themeSel.value = document.documentElement.getAttribute('data-theme') || 'dark';
+      const zenCb = document.getElementById('set-zen-toggle');
+      if (zenCb) zenCb.checked = document.body.classList.contains('zen-mode');
+      const modeSel = document.getElementById('set-editor-mode');
+      if (modeSel) modeSel.value = window.ObsEditor?.getMode?.() || 'notion';
+      window.ObsSync.initSyncView();
+    }
   }
 
   function closeMobileSidebar() {
@@ -1003,8 +1023,95 @@ window.ObsApp = (() => {
       const next = cur === 'dark' ? 'light' : 'dark';
       document.documentElement.setAttribute('data-theme', next);
       localStorage.setItem('obs_theme', next);
+      const sel = document.getElementById('set-theme-select');
+      if (sel) sel.value = next;
       applyThemeIcon(next);
     });
+
+    // Obsidian-style Settings Panel controls
+    const savedSetTab = localStorage.getItem('obs_settings_tab');
+    if (savedSetTab) openSettingsTab(savedSetTab);
+    document.querySelector('.settings-nav')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-set-tab]');
+      if (btn) openSettingsTab(btn.dataset.setTab);
+    });
+    document.getElementById('view-sync')?.addEventListener('click', (e) => {
+      const jump = e.target.closest('[data-jump-set-tab]');
+      if (jump) openSettingsTab(jump.dataset.jumpSetTab);
+    });
+    document.getElementById('btn-settings-close')?.addEventListener('click', () => {
+      switchView(lastNonSettingsView || 'notes');
+    });
+    document.getElementById('btn-set-open-trash')?.addEventListener('click', () => {
+      document.getElementById('btn-open-trash')?.click();
+    });
+
+    // Settings search filter
+    document.getElementById('settings-search-input')?.addEventListener('input', (e) => {
+      const q = e.target.value.trim().toLowerCase();
+      document.querySelectorAll('.settings-nav-item[data-set-tab]').forEach((btn) => {
+        const txt = btn.textContent.toLowerCase();
+        const pane = document.querySelector(`.settings-pane[data-set-pane="${btn.dataset.setTab}"]`);
+        const paneMatch = pane && pane.textContent.toLowerCase().includes(q);
+        btn.classList.toggle('hidden', Boolean(q) && !txt.includes(q) && !paneMatch);
+      });
+      if (q) {
+        const firstVisible = document.querySelector('.settings-nav-item[data-set-tab]:not(.hidden)');
+        if (firstVisible) openSettingsTab(firstVisible.dataset.setTab);
+      }
+      document.querySelectorAll('.settings-pane .setting-row').forEach((row) => {
+        row.classList.toggle('hidden', Boolean(q) && !row.textContent.toLowerCase().includes(q));
+      });
+    });
+
+    // Live appearance & editor preferences
+    const applyFontSize = (sz) => {
+      document.documentElement.style.setProperty('--editor-font-size', sz);
+      localStorage.setItem('obs_editor_font_size', sz);
+    };
+    const applyLineWidth = (mw) => {
+      document.documentElement.style.setProperty('--editor-max-w', mw);
+      localStorage.setItem('obs_editor_max_w', mw);
+    };
+    const savedFs = localStorage.getItem('obs_editor_font_size');
+    const savedLw = localStorage.getItem('obs_editor_max_w');
+    const savedSpell = localStorage.getItem('obs_spellcheck') !== '0';
+    if (savedFs) {
+      applyFontSize(savedFs);
+      const fsSel = document.getElementById('set-font-size');
+      if (fsSel) fsSel.value = savedFs;
+    }
+    if (savedLw) {
+      applyLineWidth(savedLw);
+      const lwSel = document.getElementById('set-line-width');
+      if (lwSel) lwSel.value = savedLw;
+    }
+    const spellCb = document.getElementById('set-spellcheck');
+    if (spellCb) spellCb.checked = savedSpell;
+    const applySpellcheck = (on) => {
+      const ta = document.getElementById('note-editor');
+      if (ta) ta.spellcheck = on;
+      document.querySelectorAll('[data-blk-live]').forEach((el) => { el.spellcheck = on; });
+      localStorage.setItem('obs_spellcheck', on ? '1' : '0');
+    };
+    applySpellcheck(savedSpell);
+
+    document.getElementById('set-theme-select')?.addEventListener('change', (e) => {
+      const next = e.target.value;
+      document.documentElement.setAttribute('data-theme', next);
+      localStorage.setItem('obs_theme', next);
+      applyThemeIcon(next);
+    });
+    document.getElementById('set-font-size')?.addEventListener('change', (e) => applyFontSize(e.target.value));
+    document.getElementById('set-line-width')?.addEventListener('change', (e) => applyLineWidth(e.target.value));
+    document.getElementById('set-zen-toggle')?.addEventListener('change', (e) => {
+      document.body.classList.toggle('zen-mode', e.target.checked);
+      document.getElementById('btn-zen-mode')?.classList.toggle('active', e.target.checked);
+    });
+    document.getElementById('set-editor-mode')?.addEventListener('change', (e) => {
+      window.ObsEditor?.setMode?.(e.target.value);
+    });
+    document.getElementById('set-spellcheck')?.addEventListener('change', (e) => applySpellcheck(e.target.checked));
 
     document.getElementById('btn-daily-ribbon')?.addEventListener('click', openDailyNote);
     document.getElementById('btn-mobile-daily')?.addEventListener('click', openDailyNote);
@@ -1437,9 +1544,11 @@ window.ObsApp = (() => {
       if (gdCallback.error) {
         showToast(`Вход в Google отменён: ${gdCallback.error}`);
       } else if (gdCallback.needsInteractiveSignIn) {
+        openSettingsTab('sync');
         switchView('sync');
         showToast('Нажмите «Войти через Google Диск», чтобы обновить сессию');
       } else if (gdCallback.setupApplied) {
+        openSettingsTab('sync');
         switchView('sync');
         window.ObsGDrive?.renderDriveUi?.();
         showToast('Настройки Google Диска применены — нажмите «Войти»');
@@ -1530,6 +1639,7 @@ function initTauriWindowControls() {
   return {
     showToast,
     switchView,
+    openSettingsTab,
     openNote,
     fetchNoteDoc,
     createAndOpenNote,

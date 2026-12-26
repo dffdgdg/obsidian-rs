@@ -1,5 +1,5 @@
 window.ObsUpdater = (() => {
-  const APP_VERSION = '1.1.1';
+  const APP_VERSION = '1.2.0';
   const REPO = 'dffdgdg/obsidian-rs';
   const AUTO_KEY = 'obs_auto_check_updates';
   const LAST_CHECK_KEY = 'obs_last_update_check';
@@ -173,9 +173,19 @@ window.ObsUpdater = (() => {
             return;
           }
         }
+        try {
+          const latest = await findLatestGitHubRelease('desktop');
+          if (latest && compareSemver(latest.version, curVer) > 0) {
+            pendingUpdate = { kind: 'web-gh', version: latest.version, tag: latest.tag, url: latest.url, label: 'Доступна новая сборка на GitHub' };
+            setStatus(`Доступна версия v${latest.version} (текущая v${curVer})`, true);
+            const dismissed = localStorage.getItem(DISMISSED_KEY);
+            if (manual || dismissed !== latest.tag) showBanner(pendingUpdate);
+            return;
+          }
+        } catch {}
         pendingUpdate = null;
         setStatus(`Установлена актуальная версия (v${curVer})`);
-        if (manual) window.ObsApp?.showToast?.('Установлена последняя версия');
+        if (manual) window.ObsApp?.showToast?.(`У вас последняя версия (v${curVer})`);
         return;
       }
 

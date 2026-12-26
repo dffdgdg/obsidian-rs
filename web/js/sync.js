@@ -17,20 +17,27 @@ window.ObsSync = (() => {
       const gdOk = window.ObsGDrive?.isAuthorized?.();
       const ghOk = Boolean(localStorage.getItem('obs_gh_repo') && localStorage.getItem('obs_gh_token'));
       const isConnected = Boolean(navigator.onLine && (gdOk || ghOk));
+      const label = !navigator.onLine
+        ? 'Оффлайн (локальный кэш)'
+        : gdOk
+          ? 'Google Диск подключён'
+          : ghOk
+            ? 'GitHub Sync подключён'
+            : 'Локально (облако не подключено)';
       if (pill) {
-        pill.className = `conn-pill ${isConnected ? 'online' : 'offline'}`;
-        if (!navigator.onLine) pill.textContent = '● Оффлайн (PWA кэш)';
-        else if (gdOk) pill.textContent = '● Google Диск (облако)';
-        else if (ghOk) pill.textContent = '● GitHub (облако)';
-        else pill.textContent = '● Облако (подключите Диск)';
+        pill.className = `conn-pill-dot ${isConnected ? 'online' : 'offline'}`;
+        pill.textContent = '';
+        pill.title = label;
       }
       if (dot) dot.className = `conn-dot ${isConnected ? 'online' : 'offline'}`;
       return;
     }
 
+    const label = online ? 'Локальный сервер подключён' : 'Оффлайн (локальный кэш)';
     if (pill) {
-      pill.className = `conn-pill ${online ? 'online' : 'offline'}`;
-      pill.textContent = online ? '● Локальный сервер' : '● Оффлайн (PWA кэш)';
+      pill.className = `conn-pill-dot ${online ? 'online' : 'offline'}`;
+      pill.textContent = '';
+      pill.title = label;
     }
     if (dot) {
       dot.className = `conn-dot ${online ? 'online' : 'offline'}`;
