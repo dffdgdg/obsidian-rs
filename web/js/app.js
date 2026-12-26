@@ -1342,18 +1342,59 @@ window.ObsApp = (() => {
     document.getElementById('btn-empty-daily')?.addEventListener('click', openDailyNote);
     document.getElementById('btn-empty-calendar')?.addEventListener('click', () => switchView('calendar'));
 
-    const promptNewNote = async () => {
-      const path = nextUntitledNotePath();
-      const title = path.replace(/\.md$/i, '');
+    const createUntitledInFolder = async (folderPath = '') => {
+      const existing = new Set(notesMeta.map((m) => m.path.toLowerCase()));
+      const prefix = folderPath ? `${folderPath}/` : '';
+      let path = `${prefix}Без названия.md`;
+      if (existing.has(path.toLowerCase())) {
+        for (let i = 1; i < 1000; i++) {
+          const cand = `${prefix}Без названия ${i}.md`;
+          if (!existing.has(cand.toLowerCase())) {
+            path = cand;
+            break;
+          }
+        }
+      }
+      if (folderPath) {
+        collapsedFolders.delete(folderPath);
+        localStorage.setItem('obs_collapsed_folders', JSON.stringify(Array.from(collapsedFolders)));
+      }
+      const title = path.split('/').pop().replace(/\.md$/i, '');
       await createAndOpenNote(path, `# ${title}\n\n`);
       switchView('notes');
+      requestAnimationFrame(() => {
+        const treeEl = document.getElementById('file-tree');
+        const row = Array.from(treeEl?.querySelectorAll('.tree-file[data-note-path]') || []).find(
+          (el) => el.dataset.notePath === path
+        );
+        if (row && window.innerWidth > 860) {
+          const nameSpan = row.querySelector('.tree-name');
+          if (nameSpan) row.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+        }
+      });
+    };
+
+    const promptNewNote = async () => {
+      await createUntitledInFolder('');
     };
     document.getElementById('btn-new-note')?.addEventListener('click', promptNewNote);
     document.getElementById('btn-empty-new')?.addEventListener('click', promptNewNote);
 
-    document.getElementById('btn-new-folder')?.addEventListener('click', async () => {
-      const folderPath = nextUntitledFolderPath();
+    const createSubfolder = async (parentPath = '') => {
+      const existing = new Set(Array.from(getAllKnownFolderPaths()).map((p) => p.toLowerCase()));
+      const prefix = parentPath ? `${parentPath}/` : '';
+      let folderPath = `${prefix}Новая папка`;
+      if (existing.has(folderPath.toLowerCase())) {
+        for (let i = 1; i < 1000; i++) {
+          const cand = `${prefix}Новая папка ${i}`;
+          if (!existing.has(cand.toLowerCase())) {
+            folderPath = cand;
+            break;
+          }
+        }
+      }
       emptyFolders.add(folderPath);
+      if (parentPath) collapsedFolders.delete(parentPath);
       collapsedFolders.delete(folderPath);
       saveEmptyFolders();
       localStorage.setItem('obs_collapsed_folders', JSON.stringify(Array.from(collapsedFolders)));
@@ -1366,6 +1407,149 @@ window.ObsApp = (() => {
           body: JSON.stringify({ path: folderPath })
         });
       } catch {}
+    };
+
+    document.getElementById('btn-new-folder')?.addEventListener('click', () => createSubfolder(''));
+
+    // Context menu (ПКМ) for file tree notes, folders, and open tabs
+    const ctxMenuEl = document.getElementById('tree-ctx-menu');
+    const closeCtxMenu = () => ctxMenuEl?.classList.add('hidden');
+    const openCtxMenu = (x, y, items) => {
+      if (!ctxMenuEl) return;
+      ctxMenuEl.innerHTML = items
+        .map((it, idx) => {
+          if (it.sep) return '<div class="ctx-sep"></div>';
+          return `<button type="button" class="${it.danger ? 'danger' : ''}" data-ctx-idx="${idx}">${it.icon ? window.ObsIcons.svg(it.icon, 14) : ''} ${window.ObsMarkdown.escHtml(it.label)}</button>`;
+        })
+        .join('');
+      ctxMenuEl.classList.remove('hidden');
+      const rect = ctxMenuEl.getBoundingClientRect();
+      ctxMenuEl.style.left = `${Math.max(8, Math.min(window.innerWidth - rect.width - 8, x))}px`;
+      ctxMenuEl.style.top = `${Math.max(8, Math.min(window.innerHeight - rect.height - 8, y))}px`;
+      ctxMenuEl._handlers = items;
+    };
+    ctxMenuEl?.addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-ctx-idx]');
+      if (!btn) return;
+      const item = ctxMenuEl._handlers?.[Number(btn.dataset.ctxIdx)];
+      closeCtxMenu();
+      await item?.onClick?.();
+    });
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('#tree-ctx-menu')) closeCtxMenu();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeCtxMenu();
+    });
+
+    const duplicateNote = async (srcPath) => {
+      const doc = (await window.ObsDB.getNote(srcPath)) || (await fetchNoteDoc(srcPath));
+      if (!doc) return;
+      const dir = srcPath.includes('/') ? srcPath.split('/').slice(0, -1).join('/') + '/' : '';
+      const stem = srcPath.split('/').pop().replace(/\.md$/i, '');
+      const existing = new Set(notesMeta.map((m) => m.path.toLowerCase()));
+      let target = `${dir}${stem} (копия).md`;
+      for (let i = 2; existing.has(target.toLowerCase()) && i < 100; i++) {
+        target = `${dir}${stem} (копия ${i}).md`;
+      }
+      await createAndOpenNote(target, doc.content || `# ${stem}\n\n`);
+      showToast('Создана копия заметки');
+    };
+
+    document.getElementById('file-tree')?.addEventListener('contextmenu', (e) => {
+      const fileEl = e.target.closest('.tree-file[data-note-path]');
+      if (fileEl) {
+        e.preventDefault();
+        const p = fileEl.dataset.notePath;
+        const isBm = bookmarks.has(p);
+        openCtxMenu(e.clientX, e.clientY, [
+          { icon: 'columns', label: 'Открыть рядом (сплит)', onClick: () => window.ObsSplit?.openInSplit?.(p) },
+          { icon: 'pencil', label: 'Переименовать (F2)', onClick: () => fileEl.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })) },
+          { icon: 'bookmark', label: isBm ? 'Убрать из закладок' : 'Добавить в закладки', onClick: () => toggleBookmark(p) },
+          { icon: 'copy', label: 'Дублировать', onClick: () => duplicateNote(p) },
+          { sep: true },
+          { icon: 'trash', label: 'Удалить в корзину', danger: true, onClick: () => deleteNote(p) }
+        ]);
+        return;
+      }
+      const folderEl = e.target.closest('.tree-folder-hdr[data-folder-path]');
+      if (folderEl) {
+        e.preventDefault();
+        const fp = folderEl.dataset.folderPath;
+        const hasNotes = notesMeta.some((m) => m.path.startsWith(`${fp}/`));
+        const hasSubs = Array.from(getAllKnownFolderPaths()).some((k) => k.startsWith(`${fp}/`));
+        const items = [
+          { icon: 'filePlus', label: 'Новая заметка в папке', onClick: () => createUntitledInFolder(fp) },
+          { icon: 'folderPlus', label: 'Новая подпапка', onClick: () => createSubfolder(fp) },
+          { icon: 'pencil', label: 'Переименовать папку', onClick: () => folderEl.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })) }
+        ];
+        if (!hasNotes && !hasSubs) {
+          items.push({ sep: true });
+          items.push({
+            icon: 'trash',
+            label: 'Удалить пустую папку',
+            danger: true,
+            onClick: () => {
+              emptyFolders.delete(fp);
+              collapsedFolders.delete(fp);
+              saveEmptyFolders();
+              localStorage.setItem('obs_collapsed_folders', JSON.stringify(Array.from(collapsedFolders)));
+              renderTreeFromMeta();
+            }
+          });
+        }
+        openCtxMenu(e.clientX, e.clientY, items);
+      }
+    });
+
+    document.getElementById('tabs-bar')?.addEventListener('contextmenu', (e) => {
+      const tab = e.target.closest('.tab-item[data-tab-path]');
+      if (!tab) return;
+      const p = tab.dataset.tabPath;
+      if (!p || p === NEW_TAB_PATH) return;
+      e.preventDefault();
+      const isBm = bookmarks.has(p);
+      openCtxMenu(e.clientX, e.clientY, [
+        { icon: 'columns', label: 'Открыть рядом (сплит)', onClick: () => window.ObsSplit?.openInSplit?.(p) },
+        { icon: 'bookmark', label: isBm ? 'Убрать из закладок' : 'Добавить в закладки', onClick: () => toggleBookmark(p) },
+        { sep: true },
+        {
+          icon: 'x',
+          label: 'Закрыть вкладку',
+          onClick: () => {
+            openTabs = openTabs.filter((t) => t !== p);
+            if (activeNotePath === p) {
+              activeNotePath = openTabs[openTabs.length - 1] || null;
+              if (activeNotePath === NEW_TAB_PATH) openNewTabScreen();
+              else if (activeNotePath) openNote(activeNotePath);
+              else window.ObsEditor.loadDocument(null);
+            }
+            renderTabs();
+          }
+        },
+        {
+          icon: 'x',
+          label: 'Закрыть другие вкладки',
+          onClick: () => {
+            openTabs = [p];
+            activeNotePath = p;
+            openNote(p);
+            renderTabs();
+          }
+        },
+        {
+          icon: 'trash',
+          label: 'Закрыть все вкладки',
+          danger: true,
+          onClick: () => {
+            openTabs = [];
+            activeNotePath = null;
+            document.getElementById('new-tab-screen')?.classList.add('hidden');
+            window.ObsEditor.loadDocument(null);
+            renderTabs();
+          }
+        }
+      ]);
     });
 
     const fileTreeEl = document.getElementById('file-tree');

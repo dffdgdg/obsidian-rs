@@ -1180,11 +1180,12 @@ window.ObsBlocks = (() => {
     }
   }
 
-  function checkBlockAutocomplete(blockId, ta) {
+  function checkBlockAutocomplete(blockId, el, rawText = null, caretPos = null) {
     const popup = document.getElementById('block-ac-popup');
-    if (!popup) return;
-    const pos = ta.selectionStart;
-    const before = ta.value.slice(0, pos);
+    if (!popup || !el) return;
+    const val = rawText !== null ? rawText : el.value || '';
+    const pos = caretPos !== null ? caretPos : el.selectionStart || 0;
+    const before = val.slice(0, pos);
 
     const linkMatch = before.match(/\[\[([^\[\]\n]*)$/);
     if (linkMatch) {
@@ -1201,7 +1202,7 @@ window.ObsBlocks = (() => {
           .slice(0, 8)
           .map((n) => ({ label: n.title, sub: n.folder || '/', insert: `${n.title}]]` }))
       };
-      renderBlockAcPopup(popup, ta);
+      renderBlockAcPopup(popup, el);
       return;
     }
 
@@ -1220,7 +1221,7 @@ window.ObsBlocks = (() => {
           .slice(0, 8)
           .map((t) => ({ label: `#${t.tag}`, sub: `${t.count}`, insert: `${t.tag} ` }))
       };
-      renderBlockAcPopup(popup, ta);
+      renderBlockAcPopup(popup, el);
       return;
     }
 
@@ -1232,7 +1233,8 @@ window.ObsBlocks = (() => {
       closeBlockAc();
       return;
     }
-    const rect = ta.getBoundingClientRect();
+    const anchor = ta || containerEl?.querySelector(`[data-blk-live="${acState.blockId}"], textarea[data-blk-ta="${acState.blockId}"]`);
+    const rect = anchor ? anchor.getBoundingClientRect() : { bottom: 120, left: 40 };
     if (isMobileViewport()) {
       popup.style.top = '';
       popup.style.left = '';
@@ -1242,10 +1244,11 @@ window.ObsBlocks = (() => {
       popup.style.top = `${Math.min(window.innerHeight - 210, rect.bottom + 4)}px`;
       popup.style.left = `${Math.min(window.innerWidth - 270, Math.max(12, rect.left))}px`;
     }
+    const esc = window.ObsMarkdown?.escHtml || ((s) => String(s));
     popup.innerHTML = acState.items
       .map(
         (it, i) =>
-          `<div class="ac-item ${i === acState.selectedIdx ? 'selected' : ''}" data-bac-idx="${i}"><span>${it.label}</span><span class="muted">${it.sub}</span></div>`
+          `<div class="ac-item ${i === acState.selectedIdx ? 'selected' : ''}" data-bac-idx="${i}"><span>${esc(it.label)}</span><span class="muted">${esc(it.sub)}</span></div>`
       )
       .join('');
     popup.classList.remove('hidden');
@@ -1259,8 +1262,26 @@ window.ObsBlocks = (() => {
   function applyBlockAc(idx) {
     const item = acState.items[idx];
     const b = docState.blocks.find((x) => x.id === acState.blockId);
+    if (!item || !b) return;
+    const liveEl = containerEl?.querySelector(`[data-blk-live="${acState.blockId}"]`);
+    if (liveEl) {
+      const sel = getLiveSelection(liveEl);
+      const raw = readLiveText(liveEl);
+      const start = Math.min(acState.startIdx, raw.length);
+      const end = Math.max(start, sel.start);
+      const nextText = raw.slice(0, start) + item.insert + raw.slice(end);
+      const nextCaret = start + item.insert.length;
+      b.text = nextText;
+      closeBlockAc();
+      liveEl.innerHTML = renderLiveBlockHtml(nextText, nextCaret, nextCaret);
+      liveEl.dataset.liveKey = activeTokenKey(parseInlineTokens(nextText), nextCaret, nextCaret);
+      setLiveSelection(liveEl, nextCaret, nextCaret);
+      notifyChanged();
+      liveEl.focus();
+      return;
+    }
     const ta = containerEl?.querySelector(`textarea[data-blk-ta="${acState.blockId}"]`);
-    if (!item || !b || !ta) return;
+    if (!ta) return;
     ta.setRangeText(item.insert, acState.startIdx, ta.selectionStart, 'end');
     b.text = ta.value;
     closeBlockAc();
@@ -1600,6 +1621,7 @@ window.ObsBlocks = (() => {
         } else if (slashState.open) {
           closeSlashMenu();
         }
+        checkBlockAutocomplete(id, liveEl, raw, sel.start);
         notifyChanged();
         return;
       }
@@ -1711,6 +1733,30 @@ window.ObsBlocks = (() => {
         const b = docState.blocks[idx];
         if (!b) return;
         const sel = getLiveSelection(liveEl);
+        if (acState.open) {
+          if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            acState.selectedIdx = (acState.selectedIdx + 1) % acState.items.length;
+            renderBlockAcPopup(document.getElementById('block-ac-popup'), liveEl);
+            return;
+          }
+          if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            acState.selectedIdx = (acState.selectedIdx - 1 + acState.items.length) % acState.items.length;
+            renderBlockAcPopup(document.getElementById('block-ac-popup'), liveEl);
+            return;
+          }
+          if (e.key === 'Enter' || e.key === 'Tab') {
+            e.preventDefault();
+            applyBlockAc(acState.selectedIdx);
+            return;
+          }
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            closeBlockAc();
+            return;
+          }
+        }
         if (slashState.open) {
           const cmds = filteredSlashCommands();
           if (e.key === 'ArrowDown') { e.preventDefault(); slashState.selectedIdx = (slashState.selectedIdx + 1) % cmds.length; renderSlashMenu(null); return; }
@@ -2295,6 +2341,47 @@ window.ObsBlocks = (() => {
     ta.focus();
   }
 
+  function appendOrInsertText(text) {
+    const clean = String(text || '').trim();
+    if (!clean) return;
+    const liveEl = activeBlockId ? containerEl?.querySelector(`[data-blk-live="${activeBlockId}"]`) : null;
+    if (liveEl) {
+      const b = docState.blocks.find((x) => x.id === activeBlockId);
+      if (b) {
+        const sel = getLiveSelection(liveEl);
+        const raw = readLiveText(liveEl);
+        const sepBefore = sel.start > 0 && !/\s$/.test(raw.slice(0, sel.start)) ? ' ' : '';
+        const ins = `${sepBefore}${clean} `;
+        const nextText = raw.slice(0, sel.start) + ins + raw.slice(sel.end);
+        const nextCaret = sel.start + ins.length;
+        b.text = nextText;
+        liveEl.innerHTML = renderLiveBlockHtml(nextText, nextCaret, nextCaret);
+        liveEl.dataset.liveKey = activeTokenKey(parseInlineTokens(nextText), nextCaret, nextCaret);
+        setLiveSelection(liveEl, nextCaret, nextCaret);
+        notifyChanged();
+        return;
+      }
+    }
+    const ta = activeBlockId ? containerEl?.querySelector(`textarea[data-blk-ta="${activeBlockId}"]`) : null;
+    if (ta) {
+      const b = docState.blocks.find((x) => x.id === activeBlockId);
+      if (b) {
+        const s = ta.selectionStart;
+        const sepBefore = s > 0 && !/\s$/.test(ta.value.slice(0, s)) ? ' ' : '';
+        ta.setRangeText(`${sepBefore}${clean} `, s, ta.selectionEnd, 'end');
+        b.text = ta.value;
+        autoGrow(ta);
+        notifyChanged();
+        return;
+      }
+    }
+    const nb = makeBlock('paragraph', { text: clean });
+    docState.blocks.push(nb);
+    activeBlockId = nb.id;
+    notifyChanged();
+    renderBlocks();
+  }
+
   return {
     parseMarkdownToDoc,
     serializeDocToMarkdown,
@@ -2302,6 +2389,7 @@ window.ObsBlocks = (() => {
     getMarkdown,
     undo,
     redo,
+    appendOrInsertText,
     openSlashMenu,
     closeSlashMenu,
     toggleSlashFromToolbar,
