@@ -5,6 +5,17 @@
 
 ---
 
+## [0.5.1] — 2026-12-26
+
+### Исправлено
+- **Мобильная вёрстка (`<= 860px`)** — [`web/styles.css`](web/styles.css), [`web/js/calendar.js`](web/js/calendar.js):
+  - Исправлен критический баг `.app-shell` (добавлен `flex-direction: column` и `flex: 1 1 0%; height: auto` для `.workspace`), из-за которого нижняя панель `.mobile-bottom-nav` превращалась в вертикальную колонку справа и сжимала редактор.
+  - Перевёрстан `.editor-toolbar` (без наложения заголовка на кнопки; в Notion-режиме на мобильном скрывается дубль `.note-path-wrap`), `.blk-gutter` показывается только у активного блока, добавлены safe-area отступы для iOS/Android PWA, адаптивные `.sync-grid`, `.kanban-board` (scroll-snap), `.month-grid`, `.view-header`, `.cal-subtabs`, `.toast-container` и модалки.
+  - Позиция линии текущего времени `.tl-now-line` привязана к CSS-переменной `--tl-label-w` (`165px` на ПК, `112px` на телефоне).
+- Обновлён кэш Service Worker в `web/sw.js` до `obsidian-rs-shell-v9`.
+
+---
+
 ## [0.5.0] — 2026-12-26
 
 ### Добавлено

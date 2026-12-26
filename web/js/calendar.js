@@ -841,7 +841,7 @@ window.ObsCalendar = (() => {
         ${rowsHtml}
         ${
           isToday
-            ? `<div class="tl-now-line" style="left: calc(165px + (100% - 165px) * ${nowPct / 100})"></div>`
+            ? `<div class="tl-now-line" style="left: calc(var(--tl-label-w) + (100% - var(--tl-label-w)) * ${nowPct / 100})"></div>`
             : ''
         }
       </div>

@@ -63,7 +63,7 @@ vault/
 
 ## 4. Клиентская PWA-архитектура (`web/`)
 
-- **`web/sw.js`**: кэширует shell-ресурсы (`obsidian-rs-shell-v8`, относительные `./` пути для корректной работы и в подкаталогах GitHub Pages) по стратегии network-first с откатом в кэш.
+- **`web/sw.js`**: кэширует shell-ресурсы (`obsidian-rs-shell-v9`, относительные `./` пути для корректной работы и в подкаталогах GitHub Pages) по стратегии network-first с откатом в кэш.
 - **`web/js/db.js`**: обёртка над `IndexedDB` (`obsidian_rs_db` v3) со stores: `notes`, `friends`, `pendingNotes`, `pendingFriends`, `pendingAttachments`, `mediaCache`, `kvMeta`.
 - **`web/js/gdrive.js`**: интеграция Google Drive API v3 (OAuth 2.0 `drive.file`, корень `ObsidianRS`, delta-синк заметок/друзей/вложений `assets/*` по `md5Checksum` с кэшированием картинок в `mediaCache` и конфликт-копиями).
 - **`web/js/sync.js`**:
