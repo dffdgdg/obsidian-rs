@@ -167,6 +167,9 @@
             <span data-icon="panelLeft" data-icon-size="15"></span>
           </button>
           <div id="tabs-bar" class="tabs-bar"></div>
+          <button type="button" class="icon-btn tabs-inspector-btn active" id="btn-toggle-inspector" title="Показать / скрыть правую панель" aria-label="Правая панель">
+            <span data-icon="panelRight" data-icon-size="15"></span>
+          </button>
         </div>
 
         <div id="note-empty-state" class="empty-state hidden">
@@ -205,39 +208,24 @@
                 <span id="voice-rec-timer">0:00</span>
                 <span data-icon="square" data-icon-size="11"></span>
               </button>
-              <div class="segmented" role="group" aria-label="Режим редактора">
-                <button class="seg-btn active" data-mode="notion" title="Блоки (как в Notion)">
-                  <span data-icon="sparkles" data-icon-size="13"></span>
-                  <span class="seg-lbl">Блоки</span>
-                </button>
-                <button class="seg-btn" data-mode="edit" title="Исходный Markdown">
-                  <span data-icon="code" data-icon-size="13"></span>
-                  <span class="seg-lbl">MD</span>
-                </button>
-                <button class="seg-btn" data-mode="split" title="Сплит (Markdown + Просмотр)">
-                  <span data-icon="columns" data-icon-size="13"></span>
-                  <span class="seg-lbl">Сплит</span>
-                </button>
-                <button class="seg-btn" data-mode="preview" title="Режим чтения">
-                  <span data-icon="eye" data-icon-size="13"></span>
-                  <span class="seg-lbl">Чтение</span>
-                </button>
-              </div>
-              <button type="button" class="icon-btn desktop-only" id="btn-split-note" title="Открыть ещё заметку рядом (сплит-скрин)" aria-label="Открыть заметку рядом">
-                <span data-icon="columns" data-icon-size="15"></span>
-              </button>
-              <button class="icon-btn" id="btn-toggle-inspector" title="Инспектор: граф, связи, история">
-                <span data-icon="panelRight" data-icon-size="15"></span>
+              <button type="button" class="mode-toggle-btn" id="btn-mode-toggle" title="Режим чтения">
+                <span data-icon="bookOpen" data-icon-size="14"></span>
+                <span class="mode-toggle-lbl">Чтение</span>
               </button>
               <div class="menu-anchor">
-                <button class="icon-btn" id="btn-editor-more" title="Ещё действия">
-                  <span data-icon="moreHorizontal" data-icon-size="16"></span>
+                <button class="icon-btn" id="btn-editor-more" title="Ещё действия" aria-label="Ещё действия">
+                  <span data-icon="moreVertical" data-icon-size="16"></span>
                 </button>
                 <div id="editor-more-menu" class="popover-menu hidden">
+                  <div class="ctx-label">Режим редактора</div>
+                  <button type="button" data-mode-item="notion"><span data-icon="sparkles" data-icon-size="14"></span> Блоки (Notion)</button>
+                  <button type="button" data-mode-item="edit"><span data-icon="code" data-icon-size="14"></span> Исходный Markdown</button>
+                  <button type="button" data-mode-item="split"><span data-icon="columns" data-icon-size="14"></span> MD + Превью (Сплит)</button>
+                  <div class="ctx-sep"></div>
+                  <button type="button" class="desktop-only" id="btn-split-note-menu"><span data-icon="columns" data-icon-size="14"></span> Открыть заметку рядом</button>
                   <button type="button" id="btn-upload-img"><span data-icon="image" data-icon-size="14"></span> Изображение</button>
                   <button type="button" id="btn-record-voice"><span data-icon="mic" data-icon-size="14"></span> Голосовая заметка</button>
                   <button type="button" id="btn-template-note"><span data-icon="layoutTemplate" data-icon-size="14"></span> Вставить шаблон</button>
-                  <button type="button" class="desktop-only" id="btn-split-note-menu"><span data-icon="columns" data-icon-size="14"></span> Открыть рядом (Сплит)</button>
                   <div class="ctx-sep"></div>
                   <button type="button" id="btn-zen-mode"><span data-icon="maximize" data-icon-size="14"></span> Фокус-режим Zen <kbd class="kbd-hint">Alt+Z</kbd></button>
                   <button type="button" id="btn-save-note"><span data-icon="save" data-icon-size="14"></span> Сохранить <kbd class="kbd-hint">Ctrl+S</kbd></button>

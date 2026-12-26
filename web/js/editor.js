@@ -1,6 +1,7 @@
 window.ObsEditor = (() => {
   let currentDoc = null;
   let currentMode = 'notion';
+  let lastEditMode = localStorage.getItem('obs_editor_last_edit_mode') || 'notion';
   let dirty = false;
   let autosaveTimer = null;
   let acItems = [];
@@ -40,12 +41,25 @@ window.ObsEditor = (() => {
       window.ObsBlocks.loadMarkdown(ta.value, onBlocksChanged);
     }
 
+    if (mode !== 'preview') {
+      lastEditMode = mode;
+      localStorage.setItem('obs_editor_last_edit_mode', mode);
+    }
     split.classList.remove('mode-notion', 'mode-edit', 'mode-split', 'mode-preview');
     split.classList.add(`mode-${mode}`);
-    document.querySelectorAll('.seg-btn[data-mode], .mobile-mode-pill[data-mob-mode]').forEach((b) => {
-      const m = b.dataset.mode || b.dataset.mobMode;
+    document.querySelectorAll('.seg-btn[data-mode], .mobile-mode-pill[data-mob-mode], [data-mode-item]').forEach((b) => {
+      const m = b.dataset.mode || b.dataset.mobMode || b.dataset.modeItem;
       b.classList.toggle('active', m === mode);
     });
+    const modeToggleBtn = document.getElementById('btn-mode-toggle');
+    if (modeToggleBtn) {
+      const reading = mode === 'preview';
+      modeToggleBtn.classList.toggle('is-reading', reading);
+      modeToggleBtn.title = reading ? 'Вернуться к редактированию' : 'Режим чтения';
+      modeToggleBtn.innerHTML = reading
+        ? `${window.ObsIcons.svg('pencil', 14)}<span class="mode-toggle-lbl">Редактирование</span>`
+        : `${window.ObsIcons.svg('bookOpen', 14)}<span class="mode-toggle-lbl">Чтение</span>`;
+    }
     localStorage.setItem('obs_editor_mode', mode);
 
     if (mode === 'split' || mode === 'preview') {
@@ -809,6 +823,13 @@ window.ObsEditor = (() => {
     document.querySelectorAll('.seg-btn[data-mode]').forEach((b) => {
       b.addEventListener('click', () => setMode(b.dataset.mode));
     });
+    document.getElementById('btn-mode-toggle')?.addEventListener('click', () => {
+      setMode(currentMode === 'preview' ? lastEditMode : 'preview');
+    });
+    document.getElementById('editor-more-menu')?.addEventListener('click', (e) => {
+      const item = e.target.closest('[data-mode-item]');
+      if (item) setMode(item.dataset.modeItem);
+    });
 
     const ta = document.getElementById('note-editor');
     if (ta) {
@@ -979,6 +1000,15 @@ window.ObsEditor = (() => {
       }
     });
 
+    const inspPanel = document.getElementById('inspector-panel');
+    const inspBtn = document.getElementById('btn-toggle-inspector');
+    if (inspPanel && localStorage.getItem('obs_inspector_collapsed') === '1' && window.innerWidth > 860) {
+      inspPanel.classList.add('collapsed');
+      inspBtn?.classList.remove('active');
+    } else {
+      inspBtn?.classList.toggle('active', Boolean(inspPanel && !inspPanel.classList.contains('collapsed')));
+    }
+
     const toggleInspector = () => {
       const panel = document.getElementById('inspector-panel');
       const backdrop = document.getElementById('sidebar-backdrop');
@@ -987,7 +1017,9 @@ window.ObsEditor = (() => {
         const open = panel.classList.toggle('mobile-show');
         backdrop?.classList.toggle('hidden', !open);
       } else {
-        panel.classList.toggle('collapsed');
+        const collapsed = panel.classList.toggle('collapsed');
+        localStorage.setItem('obs_inspector_collapsed', collapsed ? '1' : '0');
+        document.getElementById('btn-toggle-inspector')?.classList.toggle('active', !collapsed);
       }
     };
     document.getElementById('btn-toggle-inspector')?.addEventListener('click', toggleInspector);

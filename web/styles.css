@@ -686,6 +686,43 @@ body.serverless-mode .pc-only-card { display: none !important; }
   margin: 0 0 4px 8px;
   flex-shrink: 0;
 }
+.tabs-inspector-btn {
+  margin: 0 8px 4px 4px;
+  flex-shrink: 0;
+}
+.tabs-inspector-btn.active {
+  background: var(--bg-active);
+  color: var(--text);
+}
+.mode-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.1s, color 0.1s;
+}
+.mode-toggle-btn:hover { background: var(--bg-hover); color: var(--text); }
+.mode-toggle-btn.is-reading { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.popover-menu button[data-mode-item].active {
+  background: var(--accent-soft);
+  color: var(--text);
+  font-weight: 600;
+}
+.popover-menu button[data-mode-item].active::after {
+  content: "✓";
+  margin-left: auto;
+  color: var(--accent);
+  font-weight: 700;
+}
 .tabs-bar {
   display: flex;
   align-items: flex-end;
