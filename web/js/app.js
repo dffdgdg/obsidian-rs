@@ -225,7 +225,7 @@ window.ObsApp = (() => {
       for (const f of sortedFiles) {
         const activeCls = f.path === activeNotePath ? 'active' : '';
         parts.push(`
-          <div class="tree-file ${activeCls}" data-note-path="${f.path}">
+          <div class="tree-file ${activeCls}" data-note-path="${f.path}" draggable="true" title="Перетащите в редактор, чтобы открыть рядом">
             ${window.ObsIcons.svg('fileText', 14)}
             <span class="tree-name">${window.ObsMarkdown.escHtml(f.title)}</span>
           </div>
@@ -257,7 +257,7 @@ window.ObsApp = (() => {
           const title = path.split('/').pop().replace(/\.md$/i, '');
           const activeCls = path === activeNotePath ? 'active' : '';
           return `
-            <div class="tab-item ${activeCls}" data-tab-path="${path}">
+            <div class="tab-item ${activeCls}" data-tab-path="${path}" draggable="true" title="Перетащите вкладку на редактор, чтобы открыть рядом">
               ${window.ObsIcons.svg('fileText', 12)}
               <span class="tab-title">${window.ObsMarkdown.escHtml(title)}</span>
               <button class="tab-close" data-close-tab="${path}" title="Закрыть">${window.ObsIcons.svg('x', 12)}</button>
@@ -670,7 +670,7 @@ window.ObsApp = (() => {
   }
 
   function registerServiceWorker() {
-    if (window.Capacitor?.isNativePlatform?.()) return;
+    if (window.Capacitor?.isNativePlatform?.() || window.__TAURI__ || window.__TAURI_INTERNALS__) return;
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('./sw.js').catch(() => {});
     }
@@ -1433,6 +1433,14 @@ window.ObsApp = (() => {
     renameNote,
     searchByTag,
     refreshMetadataOnly,
+    reorderTabs: (fromPath, toPath) => {
+      const fi = openTabs.indexOf(fromPath);
+      const ti = openTabs.indexOf(toPath);
+      if (fi === -1 || ti === -1 || fi === ti) return;
+      const [moved] = openTabs.splice(fi, 1);
+      openTabs.splice(ti, 0, moved);
+      renderTabs();
+    },
     reloadAll,
     reloadFromCache,
     closeMobileSidebar,

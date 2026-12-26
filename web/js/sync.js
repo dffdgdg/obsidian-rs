@@ -43,7 +43,7 @@ window.ObsSync = (() => {
   }
 
   async function detectBackendMode() {
-    if (window.Capacitor?.isNativePlatform?.()) {
+    if (serverlessMode || window.Capacitor?.isNativePlatform?.() || window.__TAURI__ || window.__TAURI_INTERNALS__) {
       serverlessMode = true;
       online = false;
       refreshConnectionPill();

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#7c3aed" />
+  <meta name="theme-color" content="#000000" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Obsidian RS — Заметки и Календарь</title>
@@ -259,6 +259,10 @@
 
           <div class="editor-body-wrap">
             <div class="notes-panes-row" id="notes-panes-row">
+              <div id="split-drop-overlay" class="split-drop-overlay hidden" aria-hidden="true">
+                <div class="split-drop-zone" data-drop-zone="left"><span>Открыть слева</span></div>
+                <div class="split-drop-zone" data-drop-zone="right"><span>Открыть рядом</span></div>
+              </div>
               <div class="editor-split mode-notion" id="editor-split">
               <!-- Notion/Obsidian Live Block Canvas -->
               <div class="pane-notion" id="pane-notion">

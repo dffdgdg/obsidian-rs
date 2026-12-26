@@ -237,7 +237,100 @@ window.ObsSplit = (() => {
     });
   }
 
+  function bindDragSplit() {
+    let dragPath = null;
+    let dragKind = null;
+    const row = document.getElementById('notes-panes-row');
+    const overlay = document.getElementById('split-drop-overlay');
+    const tabsBar = document.getElementById('tabs-bar');
+    if (!row || !overlay) return;
+
+    const clearDropUi = () => {
+      overlay.classList.add('hidden');
+      overlay.removeAttribute('data-drop-side');
+      document.querySelectorAll('.tab-item.dragging-tab, .tab-item.drag-over-tab').forEach((el) => {
+        el.classList.remove('dragging-tab', 'drag-over-tab');
+      });
+    };
+
+    document.addEventListener('dragstart', (e) => {
+      const tab = e.target.closest('.tab-item[data-tab-path]');
+      const file = !tab ? e.target.closest('.tree-file[data-note-path]') : null;
+      if (!tab && !file) return;
+      if (window.innerWidth <= 860) return;
+      dragKind = tab ? 'tab' : 'file';
+      dragPath = tab ? tab.dataset.tabPath : file.dataset.notePath;
+      e.dataTransfer.effectAllowed = 'copyMove';
+      e.dataTransfer.setData('text/obsidian-path', dragPath);
+      e.dataTransfer.setData('text/plain', dragPath);
+      if (tab) tab.classList.add('dragging-tab');
+    });
+
+    document.addEventListener('dragend', () => {
+      dragPath = null;
+      dragKind = null;
+      clearDropUi();
+    });
+
+    row.addEventListener('dragover', (e) => {
+      const p = dragPath || e.dataTransfer?.types?.includes?.('text/obsidian-path');
+      if (!p || window.innerWidth <= 860) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+      const rect = row.getBoundingClientRect();
+      const relX = (e.clientX - rect.left) / Math.max(1, rect.width);
+      overlay.setAttribute('data-drop-side', relX < 0.35 ? 'left' : 'right');
+      overlay.classList.remove('hidden');
+    });
+
+    row.addEventListener('dragleave', (e) => {
+      if (!row.contains(e.relatedTarget)) {
+        overlay.classList.add('hidden');
+        overlay.removeAttribute('data-drop-side');
+      }
+    });
+
+    row.addEventListener('drop', async (e) => {
+      const path = dragPath || e.dataTransfer?.getData?.('text/obsidian-path');
+      if (!path || window.innerWidth <= 860) return;
+      e.preventDefault();
+      const side = overlay.getAttribute('data-drop-side') || 'right';
+      dragPath = null;
+      dragKind = null;
+      clearDropUi();
+
+      const primaryPath = window.ObsEditor?.getCurrentDoc?.()?.meta?.path || null;
+      if (side === 'left' && primaryPath && primaryPath !== path) {
+        await window.ObsApp?.openNote?.(path);
+        await openInSplit(primaryPath);
+      } else {
+        await openInSplit(path);
+      }
+    });
+
+    // Bonus: allow dragging a tab over another tab in #tabs-bar to reorder tabs
+    tabsBar?.addEventListener('dragover', (e) => {
+      if (dragKind !== 'tab' || !dragPath) return;
+      const targetTab = e.target.closest('.tab-item[data-tab-path]');
+      if (!targetTab || targetTab.dataset.tabPath === dragPath) return;
+      e.preventDefault();
+      tabsBar.querySelectorAll('.tab-item.drag-over-tab').forEach((el) => el.classList.remove('drag-over-tab'));
+      targetTab.classList.add('drag-over-tab');
+    });
+    tabsBar?.addEventListener('drop', (e) => {
+      if (dragKind !== 'tab' || !dragPath) return;
+      const targetTab = e.target.closest('.tab-item[data-tab-path]');
+      if (!targetTab || targetTab.dataset.tabPath === dragPath) return;
+      e.preventDefault();
+      window.ObsApp?.reorderTabs?.(dragPath, targetTab.dataset.tabPath);
+      dragPath = null;
+      dragKind = null;
+      clearDropUi();
+    });
+  }
+
   function bindEvents() {
+    bindDragSplit();
     const host = hostEl();
     if (!host) return;
 

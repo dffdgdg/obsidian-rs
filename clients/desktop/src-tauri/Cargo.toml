@@ -1,0 +1,15 @@
+[package]
+name = "obsidian-rs-desktop"
+version = "1.0.0"
+description = "Obsidian RS Desktop (Tauri 2 shell over shared web/)"
+edition = "2021"
+
+[lib]
+name = "obsidian_rs_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
