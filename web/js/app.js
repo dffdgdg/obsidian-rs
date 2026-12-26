@@ -168,6 +168,7 @@ window.ObsApp = (() => {
     calendar: 'Календарь',
     database: 'База и Канбан',
     graph: 'Граф связей',
+    canvas: 'Холст',
     sync: 'Настройки'
   };
   let lastNonSettingsView = 'notes';
@@ -235,6 +236,7 @@ window.ObsApp = (() => {
     }
 
     if (viewName === 'today') window.ObsToday?.refresh?.();
+    if (viewName === 'canvas') window.ObsCanvas?.refresh?.();
     if (viewName === 'graph') window.ObsGraph.loadAndRender();
     if (viewName === 'database') window.ObsDatabase.loadAndRender();
     if (viewName === 'calendar') window.ObsCalendar.refreshData();
@@ -1781,6 +1783,7 @@ window.ObsApp = (() => {
       else if (act === 'calendar') switchView('calendar');
       else if (act === 'database') switchView('database');
       else if (act === 'graph') switchView('graph');
+      else if (act === 'canvas') switchView('canvas');
       else if (act === 'search') openQuickSwitcher();
     });
 
@@ -2078,6 +2081,7 @@ window.ObsApp = (() => {
     window.ObsEditor.bindEvents();
     window.ObsSplit?.bindEvents?.();
     window.ObsGraph.bindEvents();
+    window.ObsCanvas?.bindEvents?.();
     window.ObsDatabase.bindEvents();
     window.ObsCalendar.bindEvents();
     window.ObsToday?.bindEvents?.();

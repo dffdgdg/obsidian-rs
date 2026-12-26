@@ -521,6 +521,9 @@ window.ObsSync = (() => {
         await window.ObsDB.clearPendingNotes();
         await window.ObsDB.clearPendingFriends();
         await window.ObsDB.setMeta('github_sync_paths', Array.from(nextManagedPaths));
+        if (Array.isArray(data.canvases)) {
+          await window.ObsCanvas?.importBoards?.(data.canvases);
+        }
         await refreshPendingBadge();
         if (logEl) {
           logEl.textContent = `GitHub (${cfg.repo}@${cfg.branch}): изменений нет — всё уже синхронизировано.`;
@@ -916,7 +919,8 @@ window.ObsSync = (() => {
     document.getElementById('btn-export-bundle')?.addEventListener('click', async () => {
       const notes = await window.ObsDB.getAllNotes();
       const friends = await window.ObsDB.getAllFriends();
-      const payload = JSON.stringify({ exported_at: new Date().toISOString(), notes, friends }, null, 2);
+      const canvases = (await window.ObsCanvas?.getAllBoards?.()) || [];
+      const payload = JSON.stringify({ exported_at: new Date().toISOString(), notes, friends, canvases }, null, 2);
       const blob = new Blob([payload], { type: 'application/json' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
@@ -1002,6 +1006,11 @@ window.ObsSync = (() => {
         entries.push({ name: p, data: n.content || '' });
       }
       entries.push({ name: 'friends.json', data: JSON.stringify(friends || [], null, 2) });
+      const canvases = (await window.ObsCanvas?.getAllBoards?.()) || [];
+      for (const cv of canvases) {
+        const safe = String(cv.name || cv.id || 'canvas').replace(/[\\/:*?"<>|]/g, '-');
+        entries.push({ name: `Canvas/${safe}.canvas`, data: JSON.stringify(cv, null, 2) });
+      }
       const blob = buildZipBlob(entries);
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
@@ -1033,6 +1042,9 @@ window.ObsSync = (() => {
             await window.ObsDB.putFriend(f);
             await window.ObsDB.queueFriendOp({ id: f.id, friend: f, deleted: false });
           }
+        }
+        if (Array.isArray(data.canvases)) {
+          await window.ObsCanvas?.importBoards?.(data.canvases);
         }
         await refreshPendingBadge();
         await window.ObsApp?.reloadFromCache();

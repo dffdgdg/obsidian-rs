@@ -29,6 +29,9 @@
         <button type="button" class="icon-btn ribbon-btn nav-item" data-view="graph" title="Граф связей" aria-label="Граф связей">
           <span data-icon="network" data-icon-size="16"></span>
         </button>
+        <button type="button" class="icon-btn ribbon-btn nav-item" data-view="canvas" title="Холст (схемы и наброски)" aria-label="Холст">
+          <span data-icon="penTool" data-icon-size="16"></span>
+        </button>
       </div>
       <div class="ribbon-cap ribbon-cap-bottom" aria-hidden="true"></div>
     </nav>
@@ -215,6 +218,9 @@
               </button>
               <button type="button" class="new-tab-pill" data-nt-act="graph">
                 <span class="nt-left"><span data-icon="network" data-icon-size="16"></span> Граф связей</span>
+              </button>
+              <button type="button" class="new-tab-pill" data-nt-act="canvas">
+                <span class="nt-left"><span data-icon="penTool" data-icon-size="16"></span> Новый холст</span>
               </button>
               <button type="button" class="new-tab-pill" data-nt-act="search">
                 <span class="nt-left"><span data-icon="search" data-icon-size="16"></span> Перейти к файлу</span>
@@ -490,6 +496,77 @@
             </div>
             <div id="today-task-tags" class="filter-pills today-task-tags"></div>
             <div id="today-tasks-list" class="today-tasks-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW: TEMPO CANVAS (Excalidraw + Obsidian Canvas lightweight board) -->
+      <section id="view-canvas" class="view">
+        <div class="view-header">
+          <div class="view-title-ico">
+            <button type="button" class="icon-btn expand-sb-btn" data-expand-sidebar="1" title="Показать боковую панель (Ctrl+\)">
+              <span data-icon="panelLeft" data-icon-size="15"></span>
+            </button>
+            <h2>Холст</h2>
+            <select id="canvas-board-select" class="canvas-board-select" title="Выбрать холст"></select>
+            <input id="canvas-board-name" class="canvas-board-name" type="text" placeholder="Название…" title="Переименовать холст" />
+            <button type="button" class="icon-btn" id="btn-cv-new-board" title="Новый холст"><span data-icon="plus" data-icon-size="14"></span></button>
+          </div>
+          <div class="view-controls">
+            <button type="button" class="btn small" id="btn-cv-export-png" title="Скачать PNG (2x)"><span data-icon="download" data-icon-size="13"></span> PNG</button>
+            <button type="button" class="btn small" id="btn-cv-export-svg" title="Скачать SVG">SVG</button>
+            <button type="button" class="icon-btn" id="btn-cv-clear" title="Очистить холст"><span data-icon="rotateCcw" data-icon-size="14"></span></button>
+            <button type="button" class="icon-btn danger" id="btn-cv-del-board" title="Удалить холст"><span data-icon="trash" data-icon-size="14"></span></button>
+          </div>
+        </div>
+        <div id="canvas-stage" class="canvas-stage" data-tool="select">
+          <svg id="canvas-svg" class="canvas-svg" xmlns="http://www.w3.org/2000/svg">
+            <g id="canvas-world"></g>
+          </svg>
+
+          <div class="cv-style-bar">
+            <div id="cv-color-swatches" class="cv-swatches"></div>
+            <select id="cv-stroke-width" class="cv-style-sel" title="Толщина линии">
+              <option value="1.5">Тонко</option>
+              <option value="2" selected>Средне</option>
+              <option value="4">Толсто</option>
+            </select>
+            <button type="button" class="pill active" id="cv-fill-toggle" title="Заливка фигур">Заливка</button>
+            <button type="button" class="pill active" id="cv-sketch-toggle" title="Стиль от руки (как Excalidraw)">От руки</button>
+          </div>
+
+          <div class="cv-toolbar" role="toolbar" aria-label="Инструменты холста">
+            <button type="button" class="icon-btn cv-tool-btn active" data-cv-tool="select" title="Выбор и перемещение (V)"><span data-icon="mousePointer" data-icon-size="16"></span></button>
+            <button type="button" class="icon-btn cv-tool-btn" data-cv-tool="hand" title="Рука / перемещение холста (H / Пробел)"><span data-icon="hand" data-icon-size="16"></span></button>
+            <div class="cv-sep"></div>
+            <button type="button" class="icon-btn cv-tool-btn" data-cv-tool="rect" title="Прямоугольник (R)"><span data-icon="square" data-icon-size="15"></span></button>
+            <button type="button" class="icon-btn cv-tool-btn" data-cv-tool="ellipse" title="Эллипс (O)"><span data-icon="circle" data-icon-size="15"></span></button>
+            <button type="button" class="icon-btn cv-tool-btn" data-cv-tool="diamond" title="Ромб (D)"><span data-icon="diamond" data-icon-size="15"></span></button>
+            <button type="button" class="icon-btn cv-tool-btn" data-cv-tool="arrow" title="Стрелка (A)"><span data-icon="arrowRight" data-icon-size="16"></span></button>
+            <button type="button" class="icon-btn cv-tool-btn" data-cv-tool="line" title="Линия (L)"><span data-icon="minus" data-icon-size="16"></span></button>
+            <button type="button" class="icon-btn cv-tool-btn" data-cv-tool="pen" title="Карандаш от руки (P)"><span data-icon="penTool" data-icon-size="15"></span></button>
+            <button type="button" class="icon-btn cv-tool-btn" data-cv-tool="text" title="Текст (T)"><span data-icon="type" data-icon-size="15"></span></button>
+            <button type="button" class="icon-btn cv-tool-btn" data-cv-tool="note" title="Карточка заметки (N)"><span data-icon="fileText" data-icon-size="15"></span></button>
+            <div class="cv-sep"></div>
+            <button type="button" class="icon-btn cv-tool-btn" id="btn-cv-undo" title="Отменить (Ctrl+Z)"><span data-icon="undo2" data-icon-size="15"></span></button>
+            <button type="button" class="icon-btn cv-tool-btn" id="btn-cv-redo" title="Повторить (Ctrl+Y)"><span data-icon="redo2" data-icon-size="15"></span></button>
+            <button type="button" class="icon-btn cv-tool-btn" id="btn-cv-duplicate" title="Дублировать (Ctrl+D)" disabled><span data-icon="copy" data-icon-size="15"></span></button>
+            <button type="button" class="icon-btn cv-tool-btn danger" id="btn-cv-delete" title="Удалить выбранное (Del)" disabled><span data-icon="trash" data-icon-size="15"></span></button>
+          </div>
+
+          <div class="cv-zoom-bar">
+            <button type="button" class="icon-btn" id="btn-cv-zoom-out" title="Уменьшить"><span data-icon="zoomOut" data-icon-size="14"></span></button>
+            <span id="canvas-zoom-label" class="cv-zoom-lbl">100%</span>
+            <button type="button" class="icon-btn" id="btn-cv-zoom-in" title="Увеличить"><span data-icon="zoomIn" data-icon-size="14"></span></button>
+            <button type="button" class="icon-btn" id="btn-cv-center" title="По центру"><span data-icon="maximize" data-icon-size="14"></span></button>
+          </div>
+
+          <div id="canvas-note-picker" class="cv-note-picker hidden">
+            <div class="cv-picker-hdr">
+              <input id="canvas-note-picker-search" type="search" placeholder="Выберите заметку для карточки…" autocomplete="off" />
+              <button type="button" class="icon-btn" id="btn-cv-picker-close" aria-label="Закрыть"><span data-icon="x" data-icon-size="14"></span></button>
+            </div>
+            <div id="canvas-note-picker-list" class="cv-picker-list"></div>
           </div>
         </div>
       </section>
@@ -810,7 +887,7 @@
               <div class="settings-card" id="upd-card">
                 <div class="setting-row">
                   <div class="setting-info">
-                    <div class="setting-name">Версия <span id="upd-current-version">v2.6.0</span></div>
+                    <div class="setting-name">Версия <span id="upd-current-version">v2.7.0</span></div>
                     <div class="setting-desc" id="upd-status-box">Новые сборки проверяются через GitHub Releases</div>
                     <a href="https://github.com/dffdgdg/tempo/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer" class="setting-link">Список изменений</a>
                   </div>
@@ -1650,6 +1727,7 @@
   <script src="./js/gdrive.js"></script>
   <script src="./js/sync.js"></script>
   <script src="./js/graph.js"></script>
+  <script src="./js/canvas.js"></script>
   <script src="./js/database.js"></script>
   <script src="./js/editor.js"></script>
   <script src="./js/split.js"></script>

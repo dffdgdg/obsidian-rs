@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tempo-shell-v40';
+const CACHE_NAME = 'tempo-shell-v41';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -16,6 +16,7 @@ const SHELL_ASSETS = [
   './js/gdrive.js',
   './js/sync.js',
   './js/graph.js',
+  './js/canvas.js',
   './js/database.js',
   './js/editor.js',
   './js/split.js',
