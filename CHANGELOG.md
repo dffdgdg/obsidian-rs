@@ -5,6 +5,19 @@
 
 ---
 
+## [1.0.3] — 2026-12-26
+
+### Добавлено и исправлено (встроенная верхняя панель Windows в Tauri 2)
+- **Интегрированная верхняя панель без двойной шапки (`decorations: false`, `shadow: true`)** — [`clients/desktop/src-tauri/tauri.conf.json`](clients/desktop/src-tauri/tauri.conf.json), [`clients/desktop/src-tauri/capabilities/default.json`](clients/desktop/src-tauri/capabilities/default.json), [`web/index.html`](web/index.html), [`web/js/app.js`](web/js/app.js), [`web/styles.css`](web/styles.css):
+  - Кнопки **`─`**, **`□` / восстановление**, **`×`** (красный hover `#e81123`) встроены прямо в верхний ряд вкладок (`36px`).
+  - Свободное место в шапке левой панели, полосе вкладок, шапке инспектора и заголовках разделов работает для перетаскивания окна (`startDragging()`) и двойного клика (`toggleMaximize()`).
+  - При скрытом правом инспекторе и в остальных разделах автоматически добавляется отступ `142–148px` справа, чтобы кнопки управления окном никогда не перекрывали интерфейс.
+  - На вебе/PWA и Android ничего не меняется (`win-controls` активен только под `body.tauri-app`).
+- **Убран лишний вертикальный 1px скроллбар в `.tabs-bar`** (`overflow-y: hidden`).
+- Обновлён `web/sw.js` до `obsidian-rs-shell-v26`.
+
+---
+
 ## [1.0.2] — 2026-12-26
 
 ### Исправлено (критический баг парсера `*` в жирных словах)

@@ -1420,7 +1420,60 @@ window.ObsApp = (() => {
     initSse();
   }
 
-  window.addEventListener('DOMContentLoaded', init);
+function initTauriWindowControls() {
+    const isTauri = Boolean(window.__TAURI__ || window.__TAURI_INTERNALS__);
+    if (!isTauri) return;
+    document.body.classList.add('tauri-app');
+    const controls = document.getElementById('win-controls');
+    if (controls) controls.classList.remove('hidden');
+
+    const appWin = window.__TAURI__?.window?.getCurrentWindow?.();
+    if (!appWin) return;
+
+    const minBtn = document.getElementById('win-btn-min');
+    const maxBtn = document.getElementById('win-btn-max');
+    const closeBtn = document.getElementById('win-btn-close');
+
+    const syncMaxIcon = async () => {
+      if (!maxBtn) return;
+      try {
+        const maximized = await appWin.isMaximized();
+        maxBtn.title = maximized ? 'Восстановить' : 'Развернуть';
+        maxBtn.innerHTML = maximized
+          ? '<svg width="10" height="10" viewBox="0 0 10 10"><path d="M2.5 2.5v-2h7v7h-2M0.5 2.5h7v7h-7z" fill="none" stroke="currentColor" stroke-width="1"/></svg>'
+          : '<svg width="10" height="10" viewBox="0 0 10 10"><rect x="0.5" y="0.5" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1"/></svg>';
+      } catch {}
+    };
+
+    minBtn?.addEventListener('click', () => appWin.minimize());
+    maxBtn?.addEventListener('click', async () => {
+      await appWin.toggleMaximize();
+      syncMaxIcon();
+    });
+    closeBtn?.addEventListener('click', () => appWin.close());
+    appWin.onResized?.(() => syncMaxIcon());
+    syncMaxIcon();
+
+    const dragBarSelector = '.tabs-bar, .sidebar-header, .inspector-tabs, .view-header';
+    document.addEventListener('mousedown', (e) => {
+      if (e.button !== 0 || e.detail === 2) return;
+      const bar = e.target.closest(dragBarSelector);
+      if (!bar) return;
+      if (e.target.closest('button, input, select, a, .tab-item, .win-controls, .popover-menu')) return;
+      appWin.startDragging?.();
+    });
+    document.addEventListener('dblclick', (e) => {
+      const bar = e.target.closest(dragBarSelector);
+      if (!bar) return;
+      if (e.target.closest('button, input, select, a, .tab-item, .win-controls, .popover-menu')) return;
+      appWin.toggleMaximize?.();
+    });
+  }
+
+  window.addEventListener('DOMContentLoaded', () => {
+    initTauriWindowControls();
+    init();
+  });
 
   return {
     showToast,

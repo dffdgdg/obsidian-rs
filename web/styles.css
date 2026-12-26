@@ -733,6 +733,7 @@ body.serverless-mode .pc-only-card { display: none !important; }
   padding: 5px 10px 0;
   background: transparent;
   overflow-x: auto;
+  overflow-y: hidden;
 }
 .tabs-bar::-webkit-scrollbar { height: 0; }
 .tab-item {
@@ -1952,6 +1953,37 @@ body.zen-mode .pane-preview > * { max-width: 760px; }
 .toast-container { position: fixed; right: 16px; bottom: 20px; display: flex; flex-direction: column; gap: 6px; z-index: 200; }
 .toast { background: var(--bg-elev); color: var(--text); padding: 9px 13px; border-radius: var(--radius); box-shadow: var(--shadow); font-size: 12.5px; max-width: 320px; }
 .backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.5); z-index: 25; }
+
+/* Integrated Frameless Window Controls (Tauri 2 Windows Desktop) */
+.win-controls {
+  position: fixed;
+  top: 0;
+  right: 0;
+  height: 36px;
+  display: flex;
+  align-items: stretch;
+  z-index: 500;
+  user-select: none;
+}
+.win-ctrl-btn {
+  width: 46px;
+  height: 36px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.1s ease, color 0.1s ease;
+}
+.win-ctrl-btn:hover { background: var(--bg-hover); color: var(--text); }
+.win-ctrl-btn.win-ctrl-close:hover { background: #e81123; color: #ffffff; }
+body.tauri-app .inspector-panel { width: 290px; }
+body.tauri-app .inspector-tabs { padding-right: 142px; }
+body.tauri-app #view-notes:has(#inspector-panel.collapsed) .tabs-shell { padding-right: 142px; }
+body.tauri-app .view:not(#view-notes) .view-header { padding-right: 148px; }
+body.tauri-app .sidebar-header { height: 37px; border-bottom: 1px solid var(--border); }
 
 /* Print Styles */
 @media print {
