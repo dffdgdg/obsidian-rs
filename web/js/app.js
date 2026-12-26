@@ -996,6 +996,10 @@ window.ObsApp = (() => {
       await window.ObsSync.refreshPendingBadge();
       if (gdCallback.error) {
         showToast(`Вход в Google отменён: ${gdCallback.error}`);
+      } else if (gdCallback.setupApplied) {
+        switchView('sync');
+        window.ObsGDrive?.renderDriveUi?.();
+        showToast('Настройки Google Диска применены — нажмите «Войти»');
       }
       return;
     }

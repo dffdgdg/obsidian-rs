@@ -53,8 +53,47 @@ window.ObsGDrive = (() => {
     return (h >>> 0).toString(16);
   }
 
+  function encodeSetupPayload(obj) {
+    const bytes = new TextEncoder().encode(JSON.stringify(obj));
+    let bin = '';
+    for (const b of bytes) bin += String.fromCharCode(b);
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  function decodeSetupPayload(b64u) {
+    const pad = b64u.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = pad + '='.repeat((4 - (pad.length % 4)) % 4);
+    const bin = atob(padded);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return JSON.parse(new TextDecoder().decode(bytes));
+  }
+
+  function buildSetupShareUrl() {
+    const cfg = loadConfig();
+    if (!cfg.clientId) return null;
+    // Intentionally transfers ONLY public clientId & folder name — never OAuth tokens!
+    const token = encodeSetupPayload({ clientId: cfg.clientId, folder: cfg.folder || 'ObsidianRS' });
+    return `${window.location.origin}${window.location.pathname}#setup=${token}`;
+  }
+
   function consumeRedirectCallback() {
     const rawHash = window.location.hash || '';
+    if (rawHash.startsWith('#setup=')) {
+      const encoded = rawHash.slice('#setup='.length).split('&')[0];
+      const cleanUrl = window.location.origin + window.location.pathname + window.location.search;
+      window.history.replaceState(null, '', cleanUrl);
+      try {
+        const data = decodeSetupPayload(encoded);
+        const cid = typeof data?.clientId === 'string' ? data.clientId.trim() : '';
+        const folder = typeof data?.folder === 'string' ? data.folder.trim() : 'ObsidianRS';
+        if (cid && !/\s/.test(cid)) {
+          saveConfig(cid, folder || 'ObsidianRS', true);
+          return { handled: true, setupApplied: true };
+        }
+      } catch {}
+      return { handled: true, error: 'Некорректная ссылка настроек' };
+    }
     if (!rawHash || (!rawHash.includes('access_token=') && !rawHash.includes('error='))) {
       return { handled: false };
     }
@@ -526,11 +565,11 @@ window.ObsGDrive = (() => {
 
         if (relPath.startsWith('.obsidian-rust/')) continue;
 
-        if (relPath.startsWith('assets/') && /\.(png|jpe?g|gif|webp|svg)$/i.test(relPath)) {
+        if (relPath.startsWith('assets/') && /\.(png|jpe?g|gif|webp|svg|webm|ogg|m4a|mp3|wav)$/i.test(relPath)) {
           const size = Number(fMeta.size || 0);
           const cached = localMediaMap.get(relPath);
           if (cached && cached.md5Checksum === fMeta.md5Checksum) continue;
-          if (size <= 5 * 1024 * 1024) {
+          if (size <= 10 * 1024 * 1024) {
             const dataUrl = await downloadDataUrl(fMeta.id);
             await window.ObsDB.putMediaCache(relPath, dataUrl, fMeta.md5Checksum || null);
             syncIndex[relPath] = { fileId: fMeta.id, md5Checksum: fMeta.md5Checksum, kind: 'asset' };
@@ -685,11 +724,30 @@ window.ObsGDrive = (() => {
 
     document.getElementById('btn-gd-signout')?.addEventListener('click', signOut);
     document.getElementById('btn-gd-sync')?.addEventListener('click', () => syncNow({ quiet: false }));
+    document.getElementById('btn-gd-copy-setup')?.addEventListener('click', async () => {
+      saveConfig(
+        document.getElementById('gd-client-id')?.value,
+        document.getElementById('gd-folder')?.value,
+        document.getElementById('gd-autosync')?.checked
+      );
+      const url = buildSetupShareUrl();
+      if (!url) {
+        window.ObsApp?.showToast('Сначала укажите Google OAuth Client ID');
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(url);
+        window.ObsApp?.showToast('Ссылка переноса настроек скопирована (без токенов)');
+      } catch {
+        prompt('Скопируйте ссылку для открытия на телефоне:', url);
+      }
+    });
   }
 
   return {
     loadConfig,
     saveConfig,
+    buildSetupShareUrl,
     consumeRedirectCallback,
     isAuthorized,
     getUserLabel,

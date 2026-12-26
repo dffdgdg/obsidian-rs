@@ -201,6 +201,7 @@ pub fn parse_ics_events(ics_text: &str, horizon_days: i64, source: &str) -> Vec<
                         source: source.to_string(),
                         ics_uid: raw.uid.clone(),
                         notes: raw.description.clone(),
+                        recurrence: None,
                     });
                 }
             }
@@ -232,6 +233,7 @@ pub fn parse_ics_events(ics_text: &str, horizon_days: i64, source: &str) -> Vec<
                         source: source.to_string(),
                         ics_uid: raw.uid.clone(),
                         notes: raw.description.clone(),
+                        recurrence: None,
                     });
                 }
             }

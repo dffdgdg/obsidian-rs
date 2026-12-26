@@ -6,6 +6,11 @@ window.ObsEditor = (() => {
   let acItems = [];
   let acSelected = 0;
   let acTrigger = null;
+  let mediaRecorder = null;
+  let recChunks = [];
+  let recStream = null;
+  let recTimerId = null;
+  let recStartMs = 0;
 
   function setSavePill(state) {
     const el = document.getElementById('sb-save-state');
@@ -462,17 +467,101 @@ window.ObsEditor = (() => {
     }
   }
 
-  async function uploadImageFile(file) {
+  async function toggleVoiceRecording() {
+    const btn = document.getElementById('btn-record-voice');
+    const timerEl = document.getElementById('voice-rec-timer');
+
+    if (mediaRecorder && mediaRecorder.state === 'recording') {
+      mediaRecorder.stop();
+      return;
+    }
+
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      window.ObsApp?.showToast('Запись аудио не поддерживается в этом браузере');
+      return;
+    }
+
+    try {
+      recStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const preferred = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'].find(
+        (m) => MediaRecorder.isTypeSupported?.(m)
+      );
+      mediaRecorder = preferred
+        ? new MediaRecorder(recStream, { mimeType: preferred })
+        : new MediaRecorder(recStream);
+      recChunks = [];
+      recStartMs = Date.now();
+
+      mediaRecorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) recChunks.push(ev.data);
+      };
+
+      mediaRecorder.onstop = async () => {
+        clearInterval(recTimerId);
+        recTimerId = null;
+        if (btn) {
+          btn.classList.remove('recording');
+          btn.title = 'Записать голосовую заметку';
+          btn.innerHTML = window.ObsIcons.svg('mic', 16);
+        }
+        if (timerEl) {
+          timerEl.classList.add('hidden');
+          timerEl.textContent = '0:00';
+        }
+        const elapsedSec = Math.max(1, Math.round((Date.now() - recStartMs) / 1000));
+        const durLabel = `${Math.floor(elapsedSec / 60)}:${String(elapsedSec % 60).padStart(2, '0')}`;
+        const mime = mediaRecorder?.mimeType || 'audio/webm';
+        const ext = mime.includes('mp4') ? 'm4a' : mime.includes('ogg') ? 'ogg' : 'webm';
+        const blob = new Blob(recChunks, { type: mime });
+        recStream?.getTracks().forEach((t) => t.stop());
+        recStream = null;
+        mediaRecorder = null;
+        recChunks = [];
+
+        if (blob.size < 256) {
+          window.ObsApp?.showToast('Запись слишком короткая');
+          return;
+        }
+        const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+        const file = new File([blob], `voice_${stamp}.${ext}`, { type: mime });
+        await uploadMediaFile(file, `Голосовая заметка ${durLabel}`);
+      };
+
+      mediaRecorder.start(250);
+      if (btn) {
+        btn.classList.add('recording');
+        btn.title = 'Остановить запись';
+        btn.innerHTML = window.ObsIcons.svg('square', 15);
+      }
+      if (timerEl) {
+        timerEl.textContent = '0:00';
+        timerEl.classList.remove('hidden');
+      }
+      recTimerId = setInterval(() => {
+        const s = Math.floor((Date.now() - recStartMs) / 1000);
+        if (timerEl) timerEl.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+      }, 500);
+    } catch (err) {
+      recStream?.getTracks().forEach((t) => t.stop());
+      recStream = null;
+      mediaRecorder = null;
+      window.ObsApp?.showToast(`Нет доступа к микрофону: ${err.message || err.name}`);
+    }
+  }
+
+  async function uploadMediaFile(file, customAlt = null) {
     if (!file) return;
+    const isAudio = (file.type || '').startsWith('audio/') || /\.(webm|ogg|m4a|mp3|wav)$/i.test(file.name || '');
+    const alt = customAlt || file.name || (isAudio ? 'Голосовая заметка' : 'image');
     const form = new FormData();
-    form.append('file', file, file.name || 'image.png');
+    form.append('file', file, file.name || (isAudio ? 'voice.webm' : 'image.png'));
     try {
       const res = await window.ObsSync.apiFetch('/api/attachments', {
         method: 'POST',
         body: form
       });
-      insertImageMarkdownPath(res.path, file.name || 'image');
-      window.ObsApp?.showToast('Изображение добавлено');
+      insertImageMarkdownPath(res.path, alt);
+      window.ObsApp?.showToast(isAudio ? 'Голосовая заметка добавлена' : 'Изображение добавлено');
     } catch (err) {
       if (err.isOffline || !navigator.onLine) {
         const dataUrl = await new Promise((resolve, reject) => {
@@ -481,25 +570,33 @@ window.ObsEditor = (() => {
           reader.onerror = () => reject(reader.error);
           reader.readAsDataURL(file);
         });
-        const safeName = (file.name || 'image.png').replace(/[^a-zA-Z0-9._-]/g, '_');
+        const safeName = (file.name || (isAudio ? 'voice.webm' : 'image.png')).replace(/[^a-zA-Z0-9._-]/g, '_');
         const id = `att_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
         const placeholderPath = `assets/offline_${Date.now()}_${safeName}`;
         await window.ObsDB.queueAttachment({
           id,
           placeholderPath,
           filename: safeName,
-          mimeType: file.type || 'image/png',
+          mimeType: file.type || (isAudio ? 'audio/webm' : 'image/png'),
           dataUrl,
           createdAt: Date.now()
         });
         await window.ObsSync.refreshPendingBadge();
-        insertImageMarkdownPath(placeholderPath, file.name || 'image');
+        insertImageMarkdownPath(placeholderPath, alt);
         window.ObsGDrive?.scheduleAutoSync?.();
-        window.ObsApp?.showToast('Изображение сохранено локально (оффлайн/Диск)');
+        window.ObsApp?.showToast(
+          isAudio
+            ? 'Голосовая заметка сохранена локально (оффлайн/Диск)'
+            : 'Изображение сохранено локально (оффлайн/Диск)'
+        );
       } else {
         window.ObsApp?.showToast(`Ошибка загрузки: ${err.message}`);
       }
     }
+  }
+
+  async function uploadImageFile(file) {
+    return uploadMediaFile(file, null);
   }
 
   function bindEvents() {
@@ -614,6 +711,7 @@ window.ObsEditor = (() => {
     document.getElementById('btn-upload-img')?.addEventListener('click', () => {
       document.getElementById('image-upload-input')?.click();
     });
+    document.getElementById('btn-record-voice')?.addEventListener('click', toggleVoiceRecording);
     document.getElementById('image-upload-input')?.addEventListener('change', (e) => {
       const file = e.target.files?.[0];
       if (file) uploadImageFile(file);

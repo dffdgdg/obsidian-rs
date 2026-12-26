@@ -197,8 +197,8 @@ mod tests {
     };
     use crate::calendar::ics::parse_ics_events;
     use crate::models::calendar::{
-        AvailabilityStatus, CalendarEvent, CycleDayTemplate, Friend, MutualQuery, ScheduleRule,
-        TimeRange,
+        AvailabilityStatus, CalendarEvent, CycleDayTemplate, EventRecurrence, Friend, MutualQuery,
+        RecurrenceFreq, ScheduleRule, TimeRange,
     };
     use crate::vault::parser::{parse_note, rewrite_wikilinks};
     use chrono::NaiveDate;
@@ -315,6 +315,7 @@ mod tests {
                 source: "manual".into(),
                 ics_uid: None,
                 notes: None,
+                recurrence: None,
             }],
             ics_urls: vec![],
             updated_at: 0,
@@ -823,5 +824,92 @@ mod tests {
 
         server_handle.abort();
         let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_recurring_calendar_events() {
+        let f = Friend {
+            id: "rec".into(),
+            name: "Rec".into(),
+            is_self: true,
+            color: "#8b5cf6".into(),
+            emoji: "Я".into(),
+            group: "Личное".into(),
+            work_label: "".into(),
+            note_path: None,
+            contact: None,
+            tz_offset_minutes: None,
+            rules: vec![],
+            events: vec![
+                CalendarEvent {
+                    id: "w1".into(),
+                    title: "Созвон по средам".into(),
+                    start: "2026-01-07T18:00".into(), // Wednesday
+                    end: "2026-01-07T19:00".into(),
+                    all_day: false,
+                    status: AvailabilityStatus::Busy,
+                    source: "manual".into(),
+                    ics_uid: None,
+                    notes: None,
+                    recurrence: Some(EventRecurrence {
+                        freq: RecurrenceFreq::Weekly,
+                        interval: 1,
+                        until: Some("2026-01-21".into()),
+                    }),
+                },
+                CalendarEvent {
+                    id: "wd1".into(),
+                    title: "Утренний стендап".into(),
+                    start: "2026-01-05T09:00".into(), // Monday
+                    end: "2026-01-05T09:30".into(),
+                    all_day: false,
+                    status: AvailabilityStatus::Busy,
+                    source: "manual".into(),
+                    ics_uid: None,
+                    notes: None,
+                    recurrence: Some(EventRecurrence {
+                        freq: RecurrenceFreq::Weekdays,
+                        interval: 1,
+                        until: None,
+                    }),
+                },
+                CalendarEvent {
+                    id: "m1".into(),
+                    title: "Оплата аренды".into(),
+                    start: "2026-01-31".into(),
+                    end: "2026-01-31".into(),
+                    all_day: true,
+                    status: AvailabilityStatus::Tentative,
+                    source: "manual".into(),
+                    ics_uid: None,
+                    notes: None,
+                    recurrence: Some(EventRecurrence {
+                        freq: RecurrenceFreq::Monthly,
+                        interval: 1,
+                        until: None,
+                    }),
+                },
+            ],
+            ics_urls: vec![],
+            updated_at: 0,
+        };
+
+        // 2026-01-14 (Wed): weekly + weekdays
+        let wed = resolve_friend_day(&f, NaiveDate::from_ymd_opt(2026, 1, 14).unwrap());
+        assert!(wed.intervals.iter().any(|i| i.label == "Созвон по средам"));
+        assert!(wed.intervals.iter().any(|i| i.label == "Утренний стендап"));
+
+        // 2026-01-28 (Wed): past `until: 2026-01-21` -> weekly should NOT appear, weekdays still appears
+        let wed_after = resolve_friend_day(&f, NaiveDate::from_ymd_opt(2026, 1, 28).unwrap());
+        assert!(!wed_after.intervals.iter().any(|i| i.label == "Созвон по средам"));
+        assert!(wed_after.intervals.iter().any(|i| i.label == "Утренний стендап"));
+
+        // 2026-01-10 (Sat): weekdays should NOT appear
+        let sat = resolve_friend_day(&f, NaiveDate::from_ymd_opt(2026, 1, 10).unwrap());
+        assert!(sat.intervals.is_empty());
+
+        // 2026-02-28 (Sat, last day of Feb): monthly Jan 31 clamps to Feb 28!
+        let feb_last = resolve_friend_day(&f, NaiveDate::from_ymd_opt(2026, 2, 28).unwrap());
+        assert!(feb_last.intervals.iter().any(|i| i.label == "Оплата аренды"));
     }
 }

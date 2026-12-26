@@ -110,6 +110,7 @@ impl FriendStore {
                 source: "manual".into(),
                 ics_uid: None,
                 notes: None,
+                recurrence: None,
             }],
             ics_urls: vec![],
             updated_at: now_ms,

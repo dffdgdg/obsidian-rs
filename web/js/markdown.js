@@ -66,10 +66,14 @@ window.ObsMarkdown = (() => {
       return `\u0000CODE${idx}\u0000`;
     });
 
-    // Embedded images ![[img]] or markdown images ![alt](url)
+    // Embedded media ![[img/audio]] or markdown media ![alt](url)
+    const audioExtRe = /\.(webm|ogg|m4a|mp3|wav)$/i;
     out = out.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, alt, url) => {
       const offlineUrl = window.ObsDB?.getOfflineMediaUrl?.(url);
       const safeUrl = offlineUrl || (url.startsWith('assets/') ? `/api/attachments/${url}` : url);
+      if (audioExtRe.test(url)) {
+        return `<figure class="md-audio-card"><div class="md-audio-lbl">${alt || 'Голосовая заметка'}</div><audio controls preload="metadata" src="${safeUrl}"></audio></figure>`;
+      }
       return `<img src="${safeUrl}" alt="${alt}" loading="lazy" />`;
     });
 
@@ -89,6 +93,11 @@ window.ObsMarkdown = (() => {
         const relAtt = targetNote.startsWith('assets/') ? targetNote : `assets/${targetNote}`;
         const src = window.ObsDB?.getOfflineMediaUrl?.(relAtt) || `/api/attachments/${relAtt}`;
         return `<img src="${src}" alt="${label}" loading="lazy" />`;
+      }
+      if (embed && audioExtRe.test(targetNote)) {
+        const relAtt = targetNote.startsWith('assets/') ? targetNote : `assets/${targetNote}`;
+        const src = window.ObsDB?.getOfflineMediaUrl?.(relAtt) || `/api/attachments/${relAtt}`;
+        return `<figure class="md-audio-card"><div class="md-audio-lbl">${label}</div><audio controls preload="metadata" src="${src}"></audio></figure>`;
       }
 
       const norm = targetNote.replace(/\\/g, '/').replace(/\.md$/i, '').toLowerCase();
@@ -192,7 +201,7 @@ window.ObsMarkdown = (() => {
       if (transMatch && depth < 2) {
         const inner = transMatch[1];
         const targetRaw = inner.split('|')[0].split('#')[0].trim();
-        if (!/\.(png|jpe?g|gif|webp|svg)$/i.test(targetRaw)) {
+        if (!/\.(png|jpe?g|gif|webp|svg|webm|ogg|m4a|mp3|wav)$/i.test(targetRaw)) {
           const normKey = targetRaw.replace(/\\/g, '/').replace(/\.md$/i, '').toLowerCase();
           const targetDoc = notesDocsMap?.get(normKey);
           if (targetDoc && targetDoc.content) {

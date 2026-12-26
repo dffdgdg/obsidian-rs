@@ -1,6 +1,6 @@
 use crate::models::calendar::{
-    AvailabilityStatus, CalendarEvent, Friend, FriendDaySchedule, FriendNowStatus, MutualFreeSlot,
-    MutualQuery, ResolvedInterval, ScheduleRule, TimeRange,
+    AvailabilityStatus, CalendarEvent, EventRecurrence, Friend, FriendDaySchedule, FriendNowStatus,
+    MutualFreeSlot, MutualQuery, RecurrenceFreq, ResolvedInterval, ScheduleRule, TimeRange,
 };
 use chrono::{Datelike, Duration, Local, NaiveDate, NaiveDateTime, NaiveTime, Timelike};
 
@@ -257,6 +257,107 @@ fn parse_flexible_dt(s: &str) -> Option<NaiveDateTime> {
     None
 }
 
+fn last_day_of_month(year: i32, month: u32) -> u32 {
+    let (ny, nm) = if month == 12 {
+        (year + 1, 1)
+    } else {
+        (year, month + 1)
+    };
+    NaiveDate::from_ymd_opt(ny, nm, 1)
+        .and_then(|d| d.pred_opt())
+        .map(|d| d.day())
+        .unwrap_or(28)
+}
+
+fn event_occurs_on_date(
+    origin_date: NaiveDate,
+    cand_date: NaiveDate,
+    rec: &EventRecurrence,
+    until_date: Option<NaiveDate>,
+) -> bool {
+    if cand_date < origin_date {
+        return false;
+    }
+    if let Some(u) = until_date {
+        if cand_date > u {
+            return false;
+        }
+    }
+    let interval = rec.interval.max(1) as i64;
+    match rec.freq {
+        RecurrenceFreq::Daily => cand_date.signed_duration_since(origin_date).num_days() % interval == 0,
+        RecurrenceFreq::Weekly => {
+            cand_date.signed_duration_since(origin_date).num_days() % (7 * interval) == 0
+        }
+        RecurrenceFreq::Weekdays => {
+            let iso = cand_date.weekday().number_from_monday();
+            if !(1..=5).contains(&iso) {
+                return false;
+            }
+            if interval == 1 {
+                return true;
+            }
+            let orig_mon =
+                origin_date - Duration::days(origin_date.weekday().num_days_from_monday() as i64);
+            let cand_mon =
+                cand_date - Duration::days(cand_date.weekday().num_days_from_monday() as i64);
+            let weeks = cand_mon.signed_duration_since(orig_mon).num_days() / 7;
+            weeks >= 0 && weeks % interval == 0
+        }
+        RecurrenceFreq::Monthly => {
+            let months_diff = (cand_date.year() - origin_date.year()) * 12
+                + (cand_date.month() as i32 - origin_date.month() as i32);
+            if months_diff < 0 || (months_diff as i64) % interval != 0 {
+                return false;
+            }
+            let target_day = origin_date
+                .day()
+                .min(last_day_of_month(cand_date.year(), cand_date.month()));
+            cand_date.day() == target_day
+        }
+        RecurrenceFreq::Yearly => {
+            let years_diff = cand_date.year() - origin_date.year();
+            if years_diff < 0 || (years_diff as i64) % interval != 0 {
+                return false;
+            }
+            if cand_date.month() != origin_date.month() {
+                return false;
+            }
+            let target_day = origin_date
+                .day()
+                .min(last_day_of_month(cand_date.year(), cand_date.month()));
+            cand_date.day() == target_day
+        }
+    }
+}
+
+fn push_clipped_event_segment(
+    ev_start: NaiveDateTime,
+    ev_end: NaiveDateTime,
+    day_start: NaiveDateTime,
+    day_end: NaiveDateTime,
+    ev: &CalendarEvent,
+    out: &mut Vec<RawSegment>,
+) {
+    if ev_end <= day_start || ev_start >= day_end {
+        return;
+    }
+    let clipped_start = ev_start.max(day_start);
+    let clipped_end = ev_end.min(day_end);
+    let start_min = clipped_start.signed_duration_since(day_start).num_minutes() as u16;
+    let end_min = clipped_end.signed_duration_since(day_start).num_minutes() as u16;
+    if end_min > start_min {
+        out.push(RawSegment {
+            start_min,
+            end_min,
+            status: ev.status,
+            label: ev.title.clone(),
+            source: ev.source.clone(),
+            is_event: true,
+        });
+    }
+}
+
 fn collect_event_segments_for_date(friend: &Friend, date: NaiveDate, out: &mut Vec<RawSegment>) {
     let day_start = date.and_hms_opt(0, 0, 0).unwrap();
     let day_end = (date + Duration::days(1)).and_hms_opt(0, 0, 0).unwrap();
@@ -265,22 +366,27 @@ fn collect_event_segments_for_date(friend: &Friend, date: NaiveDate, out: &mut V
         let Some((ev_start, ev_end)) = parse_event_bounds(ev) else {
             continue;
         };
-        if ev_end <= day_start || ev_start >= day_end {
-            continue;
-        }
-        let clipped_start = ev_start.max(day_start);
-        let clipped_end = ev_end.min(day_end);
-        let start_min = clipped_start.signed_duration_since(day_start).num_minutes() as u16;
-        let end_min = clipped_end.signed_duration_since(day_start).num_minutes() as u16;
-        if end_min > start_min {
-            out.push(RawSegment {
-                start_min,
-                end_min,
-                status: ev.status,
-                label: ev.title.clone(),
-                source: ev.source.clone(),
-                is_event: true,
+        if let Some(ref rec) = ev.recurrence {
+            let until_date = rec.until.as_deref().and_then(|u| {
+                let s = u.trim();
+                if s.len() < 10 {
+                    return None;
+                }
+                NaiveDate::parse_from_str(&s[0..10], "%Y-%m-%d").ok()
             });
+            let origin_date = ev_start.date();
+            let dur = ev_end.signed_duration_since(ev_start);
+            let span_days = (ev_end.date() - origin_date).num_days().clamp(0, 7);
+            for back in 0..=span_days {
+                let cand_date = date - Duration::days(back);
+                if event_occurs_on_date(origin_date, cand_date, rec, until_date) {
+                    let occ_start = cand_date.and_time(ev_start.time());
+                    let occ_end = occ_start + dur;
+                    push_clipped_event_segment(occ_start, occ_end, day_start, day_end, ev, out);
+                }
+            }
+        } else {
+            push_clipped_event_segment(ev_start, ev_end, day_start, day_end, ev, out);
         }
     }
 }

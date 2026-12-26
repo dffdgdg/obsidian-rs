@@ -431,7 +431,7 @@ window.ObsBlocks = (() => {
     const transM = trimmed.match(/^!\[\[([^\[\]\n]+?)\]\]$/);
     if (transM) {
       const targetRaw = transM[1].split('|')[0].split('#')[0].trim();
-      if (!/\.(png|jpe?g|gif|webp|svg)$/i.test(targetRaw)) {
+      if (!/\.(png|jpe?g|gif|webp|svg|webm|ogg|m4a|mp3|wav)$/i.test(targetRaw)) {
         const docsMap = window.ObsApp?.getNotesDocsMap?.();
         const normKey = targetRaw.replace(/\\/g, '/').replace(/\.md$/i, '').toLowerCase();
         const targetDoc = docsMap?.get(normKey);
@@ -570,11 +570,20 @@ window.ObsBlocks = (() => {
         } else if (b.type === 'image') {
           const offlineUrl = b.src ? window.ObsDB?.getOfflineMediaUrl?.(b.src) : null;
           const srcUrl = offlineUrl || (b.src?.startsWith('assets/') ? `/api/attachments/${b.src}` : b.src);
-          bodyHtml = `
-            <div class="blk-image">
-              <img src="${esc(srcUrl)}" alt="${esc(b.alt)}" />
-              <input type="text" class="blk-img-caption" data-blk-alt="${b.id}" value="${esc(b.alt)}" placeholder="Подпись к изображению..." />
-            </div>`;
+          if (/\.(webm|ogg|m4a|mp3|wav)$/i.test(b.src || '')) {
+            bodyHtml = `
+              <div class="blk-audio">
+                <div class="blk-audio-hdr">${window.ObsIcons.svg('mic', 14)} <span>${esc(b.alt || 'Голосовая заметка')}</span></div>
+                <audio controls preload="metadata" src="${esc(srcUrl)}"></audio>
+                <input type="text" class="blk-img-caption" data-blk-alt="${b.id}" value="${esc(b.alt)}" placeholder="Подпись к аудиозаметке..." />
+              </div>`;
+          } else {
+            bodyHtml = `
+              <div class="blk-image">
+                <img src="${esc(srcUrl)}" alt="${esc(b.alt)}" />
+                <input type="text" class="blk-img-caption" data-blk-alt="${b.id}" value="${esc(b.alt)}" placeholder="Подпись к изображению..." />
+              </div>`;
+          }
         } else if (b.type === 'code') {
           bodyHtml = `
             <div class="blk-code">

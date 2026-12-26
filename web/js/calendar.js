@@ -3,6 +3,8 @@ window.ObsCalendar = (() => {
   let nowStatuses = [];
   let selectedDate = toYmd(new Date());
   let calScale = 'month'; // 'month' | 'week'
+  let tlMode = 'day'; // 'day' | 'week'
+  let tlGroupFilter = 'all'; // 'all' | 'me' | <group>
   let agendaFriendsFilter = 'all'; // 'all' | 'free' | 'busy'
   let monthCursor = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
   let editingRules = [];
@@ -132,6 +134,96 @@ window.ObsCalendar = (() => {
     return `<span class="tz-pill">UTC${sign}${lbl}</span>`;
   }
 
+  function lastDayOfMonth(year, month1) {
+    return new Date(year, month1, 0).getDate();
+  }
+
+  function recurrenceLabelRu(rec) {
+    if (!rec || !rec.freq) return '';
+    const map = {
+      daily: 'Ежедневно',
+      weekly: 'Еженедельно',
+      weekdays: 'По будням',
+      monthly: 'Ежемесячно',
+      yearly: 'Ежегодно'
+    };
+    const base = map[rec.freq] || rec.freq;
+    return rec.until ? `${base} до ${rec.until}` : base;
+  }
+
+  function eventOccursOnDate(originYmd, candYmd, rec) {
+    if (!rec || !rec.freq) return false;
+    if (candYmd < originYmd) return false;
+    const until = rec.until ? String(rec.until).slice(0, 10) : '';
+    if (until && candYmd > until) return false;
+    const interval = Math.max(1, Number(rec.interval || 1));
+
+    const [oy, om, od] = originYmd.split('-').map(Number);
+    const [cy, cm, cd] = candYmd.split('-').map(Number);
+    const oUtc = Date.UTC(oy, om - 1, od);
+    const cUtc = Date.UTC(cy, cm - 1, cd);
+    const diffDays = Math.round((cUtc - oUtc) / 86400000);
+
+    if (rec.freq === 'daily') return diffDays % interval === 0;
+    if (rec.freq === 'weekly') return diffDays % (7 * interval) === 0;
+    if (rec.freq === 'weekdays') {
+      const jsDow = new Date(cUtc).getUTCDay();
+      const isoDow = jsDow === 0 ? 7 : jsDow;
+      if (isoDow < 1 || isoDow > 5) return false;
+      if (interval === 1) return true;
+      const oJsDow = new Date(oUtc).getUTCDay();
+      const oIso = oJsDow === 0 ? 7 : oJsDow;
+      const oMon = oUtc - (oIso - 1) * 86400000;
+      const cMon = cUtc - (isoDow - 1) * 86400000;
+      const weeks = Math.round((cMon - oMon) / (7 * 86400000));
+      return weeks >= 0 && weeks % interval === 0;
+    }
+    if (rec.freq === 'monthly') {
+      const monthsDiff = (cy - oy) * 12 + (cm - om);
+      if (monthsDiff < 0 || monthsDiff % interval !== 0) return false;
+      const targetDay = Math.min(od, lastDayOfMonth(cy, cm));
+      return cd === targetDay;
+    }
+    if (rec.freq === 'yearly') {
+      const yearsDiff = cy - oy;
+      if (yearsDiff < 0 || yearsDiff % interval !== 0) return false;
+      if (cm !== om) return false;
+      const targetDay = Math.min(od, lastDayOfMonth(cy, cm));
+      return cd === targetDay;
+    }
+    return false;
+  }
+
+  function parseEventBoundsLocal(ev) {
+    if (ev.all_day) {
+      const [sy, sm, sd] = ev.start.slice(0, 10).split('-').map(Number);
+      const [ey, em, ed] = ev.end.slice(0, 10).split('-').map(Number);
+      const evS = new Date(sy, sm - 1, sd, 0, 0, 0).getTime();
+      const evE = new Date(ey, em - 1, ed + 1, 0, 0, 0).getTime();
+      if (Number.isNaN(evS) || Number.isNaN(evE)) return null;
+      return [evS, evE <= evS ? new Date(sy, sm - 1, sd + 1, 0, 0, 0).getTime() : evE];
+    }
+    const evS = new Date(ev.start).getTime();
+    const evE = new Date(ev.end).getTime();
+    if (Number.isNaN(evS) || Number.isNaN(evE) || evE <= evS) return null;
+    return [evS, evE];
+  }
+
+  function eventMatchesDate(ev, targetYmd) {
+    const s = (ev.start || '').slice(0, 10);
+    const e = (ev.end || s).slice(0, 10);
+    if (!s) return false;
+    if (!ev.recurrence?.freq) {
+      return targetYmd >= s && targetYmd <= e;
+    }
+    const bounds = parseEventBoundsLocal(ev);
+    const spanDays = bounds ? Math.min(7, Math.max(0, Math.floor((bounds[1] - bounds[0] - 1) / 86400000))) : 0;
+    for (let back = 0; back <= spanDays; back++) {
+      if (eventOccursOnDate(s, addDaysYmd(targetYmd, -back), ev.recurrence)) return true;
+    }
+    return false;
+  }
+
   function resolveFriendDayLocal(friend, ymd) {
     const raw = [];
     const localOff = -new Date().getTimezoneOffset();
@@ -208,30 +300,42 @@ window.ObsCalendar = (() => {
     const dayEnd = new Date(y, m - 1, d + 1, 0, 0, 0).getTime();
 
     for (const ev of friend.events || []) {
-      let evS, evE;
-      if (ev.all_day) {
-        const [sy, sm, sd] = ev.start.slice(0, 10).split('-').map(Number);
-        const [ey, em, ed] = ev.end.slice(0, 10).split('-').map(Number);
-        evS = new Date(sy, sm - 1, sd, 0, 0, 0).getTime();
-        evE = new Date(ey, em - 1, ed + 1, 0, 0, 0).getTime();
+      const bounds = parseEventBoundsLocal(ev);
+      if (!bounds) continue;
+      const [evS, evE] = bounds;
+      const pushClipped = (occS, occE) => {
+        if (occE <= dayStart || occS >= dayEnd) return;
+        const cs = Math.max(occS, dayStart);
+        const ce = Math.min(occE, dayEnd);
+        const sMin = Math.round((cs - dayStart) / 60000);
+        const eMin = Math.round((ce - dayStart) / 60000);
+        if (eMin > sMin) {
+          raw.push({
+            start_min: sMin,
+            end_min: eMin,
+            status: ev.status || 'busy',
+            label: ev.title,
+            source: ev.source || 'manual',
+            is_event: true
+          });
+        }
+      };
+
+      if (ev.recurrence?.freq) {
+        const originYmd = ev.start.slice(0, 10);
+        const sDt = new Date(evS);
+        const durMs = evE - evS;
+        const spanDays = Math.min(7, Math.max(0, Math.floor((durMs - 1) / 86400000)));
+        for (let back = 0; back <= spanDays; back++) {
+          const candYmd = addDaysYmd(ymd, -back);
+          if (eventOccursOnDate(originYmd, candYmd, ev.recurrence)) {
+            const [cy, cm, cd] = candYmd.split('-').map(Number);
+            const occS = new Date(cy, cm - 1, cd, sDt.getHours(), sDt.getMinutes(), sDt.getSeconds()).getTime();
+            pushClipped(occS, occS + durMs);
+          }
+        }
       } else {
-        evS = new Date(ev.start).getTime();
-        evE = new Date(ev.end).getTime();
-      }
-      if (Number.isNaN(evS) || Number.isNaN(evE) || evE <= dayStart || evS >= dayEnd) continue;
-      const cs = Math.max(evS, dayStart);
-      const ce = Math.min(evE, dayEnd);
-      const sMin = Math.round((cs - dayStart) / 60000);
-      const eMin = Math.round((ce - dayStart) / 60000);
-      if (eMin > sMin) {
-        raw.push({
-          start_min: sMin,
-          end_min: eMin,
-          status: ev.status || 'busy',
-          label: ev.title,
-          source: ev.source || 'manual',
-          is_event: true
-        });
+        pushClipped(evS, evE);
       }
     }
 
@@ -585,11 +689,7 @@ window.ObsCalendar = (() => {
     // 1. My personal plans & events on selectedDate
     const me = getSelfProfile();
     const myDay = resolveFriendDayLocal(me, selectedDate);
-    const myEventsOnDay = (me.events || []).filter((ev) => {
-      const s = ev.start.slice(0, 10);
-      const e = ev.end.slice(0, 10);
-      return selectedDate >= s && selectedDate <= e;
-    });
+    const myEventsOnDay = (me.events || []).filter((ev) => eventMatchesDate(ev, selectedDate));
 
     if (myBox) {
       const items = [];
@@ -603,13 +703,15 @@ window.ObsCalendar = (() => {
           : sD === eD
           ? `${ev.start.slice(11, 16)}–${ev.end.slice(11, 16)}`
           : `${sD.slice(5)} ${ev.start.slice(11, 16)} → ${eD.slice(5)} ${ev.end.slice(11, 16)}`;
+        const recLbl = recurrenceLabelRu(ev.recurrence);
+        const recBadge = recLbl ? ` <span class="rec-pill" title="${esc(recLbl)}">${window.ObsIcons.svg('repeat', 10)} ${esc(recLbl)}</span>` : '';
         items.push(`
           <div class="agenda-item">
             <div class="agenda-item-main">
-              <div class="agenda-item-title">${esc(ev.title)}</div>
+              <div class="agenda-item-title">${esc(ev.title)}${recBadge}</div>
               <div class="agenda-item-meta">${esc(timeStr)} • ${statusLabelRu(ev.status)}${ev.notes ? ' • ' + esc(ev.notes) : ''}</div>
             </div>
-            <button type="button" class="icon-btn danger" data-del-my-ev="${esc(ev.id)}" title="Удалить событие">${window.ObsIcons.svg('trash', 14)}</button>
+            <button type="button" class="icon-btn danger" data-del-my-ev="${esc(ev.id)}" title="${ev.recurrence?.freq ? 'Удалить всю серию' : 'Удалить событие'}">${window.ObsIcons.svg('trash', 14)}</button>
           </div>
         `);
       }
@@ -784,11 +886,58 @@ window.ObsCalendar = (() => {
     }
   }
 
-  // --- 24h Day Timeline for Selected Date ---
+  function renderTimelineGroupFilter() {
+    const box = document.getElementById('tl-group-filter');
+    if (!box) return;
+    const baseGroups = ['Друзья', 'Коллеги', 'Семья'];
+    const dynGroups = Array.from(
+      new Set(
+        profiles
+          .filter((p) => !isSelfProfile(p))
+          .map((p) => (p.group || '').trim())
+          .filter((g) => g && g !== 'Личное')
+      )
+    );
+    const allGroups = Array.from(new Set([...baseGroups, ...dynGroups]));
+    if (tlGroupFilter !== 'all' && tlGroupFilter !== 'me' && !allGroups.includes(tlGroupFilter)) {
+      tlGroupFilter = 'all';
+    }
+    const items = [
+      { id: 'all', label: 'Все' },
+      { id: 'me', label: 'Я' },
+      ...allGroups.map((g) => ({ id: g, label: g }))
+    ];
+    box.innerHTML = items
+      .map(
+        (it) =>
+          `<button type="button" class="pill ${tlGroupFilter === it.id ? 'active' : ''}" data-tl-group="${esc(it.id)}">${esc(it.label)}</button>`
+      )
+      .join('');
+  }
+
+  function matchesTlGroup(item) {
+    if (tlGroupFilter === 'all') return true;
+    const isMe = Boolean(item.is_self || item.friend_id === 'me' || item.id === 'me');
+    if (tlGroupFilter === 'me') return isMe;
+    return !isMe && (item.group || 'Друзья') === tlGroupFilter;
+  }
+
+  // --- 24h Day Timeline & 7×24 Summary Week Grid ---
   async function renderDayTimeline() {
     const board = document.getElementById('timeline-board');
     const heading = document.getElementById('timeline-day-heading');
     if (!board) return;
+
+    renderTimelineGroupFilter();
+    document.querySelectorAll('[data-tl-mode]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.tlMode === tlMode);
+    });
+
+    if (tlMode === 'week') {
+      await renderWeekGrid7x24(board, heading);
+      return;
+    }
+
     if (heading) {
       heading.textContent = `Почасовая сетка на ${parseYmd(selectedDate).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}`;
     }
@@ -801,8 +950,9 @@ window.ObsCalendar = (() => {
       daySchedules = profiles.map((f) => resolveFriendDayLocal(f, selectedDate));
     }
 
+    daySchedules = daySchedules.filter(matchesTlGroup);
     if (daySchedules.length === 0) {
-      board.innerHTML = '<div class="muted">Добавьте людей или личные события.</div>';
+      board.innerHTML = '<div class="muted">Нет людей в выбранной группе.</div>';
       return;
     }
 
@@ -826,7 +976,7 @@ window.ObsCalendar = (() => {
               <span style="font-weight:700;color:${esc(f.color)}">${esc(f.emoji || f.friend_name[0])}</span>
               <span style="overflow:hidden;text-overflow:ellipsis;">${esc(f.friend_name)}</span>
             </div>
-            <div class="tl-track tl-clickable" data-tl-track="${esc(f.friend_id)}" title="Нажмите на любой час, чтобы запланировать событие">${blocks}</div>
+            <div class="tl-track tl-clickable" data-tl-track="${esc(f.friend_id)}" title="Нажмите или протяните, чтобы запланировать событие">${blocks}</div>
           </div>
         `;
       })
@@ -846,6 +996,96 @@ window.ObsCalendar = (() => {
         }
       </div>
     `;
+  }
+
+  async function renderWeekGrid7x24(board, heading) {
+    const selDt = parseYmd(selectedDate);
+    const monOffset = (selDt.getDay() + 6) % 7;
+    const weekStart = new Date(selDt.getFullYear(), selDt.getMonth(), selDt.getDate() - monOffset);
+    const weekDates = [];
+    for (let i = 0; i < 7; i++) {
+      const dt = new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + i);
+      weekDates.push({ ymd: toYmd(dt), dt });
+    }
+    const startYmd = weekDates[0].ymd;
+    if (heading) {
+      const endDt = weekDates[6].dt;
+      heading.textContent = `Сводная неделя 7×24: ${weekDates[0].dt.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })} — ${endDt.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })}`;
+    }
+
+    const daysMap = new Map();
+    try {
+      const res = await window.ObsSync.apiFetch(`/api/calendar/timeline?start_date=${startYmd}&days=7`);
+      for (const d of res.days || []) {
+        daysMap.set(d.date, (d.friends || []).filter(matchesTlGroup));
+      }
+    } catch {
+      const filteredProfiles = profiles.filter(matchesTlGroup);
+      for (const wd of weekDates) {
+        daysMap.set(wd.ymd, filteredProfiles.map((p) => resolveFriendDayLocal(p, wd.ymd)));
+      }
+    }
+
+    const sampleCount = (daysMap.get(startYmd) || []).length;
+    if (sampleCount === 0) {
+      board.innerHTML = '<div class="muted">Нет людей в выбранной группе.</div>';
+      return;
+    }
+
+    const todayYmd = toYmd(new Date());
+    const dows = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+    const headerCells = weekDates
+      .map(
+        (wd, i) =>
+          `<div class="wk-hdr-cell ${wd.ymd === todayYmd ? 'today' : ''} ${wd.ymd === selectedDate ? 'selected' : ''}" data-wk-select-day="${wd.ymd}">${dows[i]} ${wd.dt.getDate()}</div>`
+      )
+      .join('');
+
+    const rows = [];
+    for (let h = 0; h < 24; h++) {
+      const hStr = String(h).padStart(2, '0');
+      const sMin = h * 60;
+      const eMin = sMin + 60;
+      const cells = weekDates
+        .map((wd) => {
+          const scheds = daysMap.get(wd.ymd) || [];
+          const total = scheds.length;
+          const busyList = [];
+          const freeList = [];
+          for (const f of scheds) {
+            const hit = (f.intervals || []).find(
+              (iv) => iv.status !== 'free' && iv.end_minute > sMin && iv.start_minute < eMin
+            );
+            if (hit) busyList.push(`${f.friend_name}: ${hit.label}`);
+            else freeList.push(f.friend_name);
+          }
+          const busyCount = busyList.length;
+          const cls =
+            busyCount === 0 ? 'free' : busyCount === total ? 'busy' : 'partial';
+          const label = busyCount === 0 ? '✓' : `${total - busyCount}/${total}`;
+          const tip = [
+            `${wd.ymd} ${hStr}:00–${String((h + 1) % 24).padStart(2, '0')}:00`,
+            freeList.length ? `Свободны: ${freeList.join(', ')}` : 'Все заняты',
+            busyList.length ? `Заняты: ${busyList.join('; ')}` : ''
+          ]
+            .filter(Boolean)
+            .join('\n');
+          return `<button type="button" class="wk-cell ${cls} ${wd.ymd === todayYmd ? 'today' : ''}" data-wk-date="${wd.ymd}" data-wk-hour="${hStr}" title="${esc(tip)}">${label}</button>`;
+        })
+        .join('');
+      rows.push(`<div class="wk-row"><div class="wk-hour-lbl">${hStr}:00</div>${cells}</div>`);
+    }
+
+    board.innerHTML = `
+      <div class="wk-grid-wrap">
+        <div class="wk-grid">
+          <div class="wk-hdr-row"><div class="wk-hour-lbl">Час</div>${headerCells}</div>
+          ${rows.join('')}
+        </div>
+      </div>
+    `;
+    const wrap = board.querySelector('.wk-grid-wrap');
+    if (wrap) wrap.scrollTop = 8 * 24;
   }
 
   // --- TAB 3: PEOPLE & MULTI-JOB MANAGER ---
@@ -1122,17 +1362,18 @@ window.ObsCalendar = (() => {
       return;
     }
     box.innerHTML = editingEvents
-      .map(
-        (ev, idx) => `
+      .map((ev, idx) => {
+        const recLbl = recurrenceLabelRu(ev.recurrence);
+        return `
       <div class="fr-event-row">
         <div>
           <span class="status-badge ${ev.status}">${statusLabelRu(ev.status)}</span>
           <strong>${esc(ev.title)}</strong>
-          <span class="muted">${esc(ev.start.replace('T', ' '))} → ${esc(ev.end.replace('T', ' '))}</span>
+          <span class="muted">${esc(ev.start.replace('T', ' '))} → ${esc(ev.end.replace('T', ' '))}${recLbl ? ` • ${esc(recLbl)}` : ''}</span>
         </div>
         <button type="button" class="btn small danger" data-del-ev-idx="${idx}">✕</button>
-      </div>`
-      )
+      </div>`;
+      })
       .join('');
   }
 
@@ -1284,6 +1525,12 @@ window.ObsCalendar = (() => {
     document.getElementById('ev-end').value = `${ymd}T${endTime}`;
     document.getElementById('ev-start-date').value = ymd;
     document.getElementById('ev-end-date').value = ymd;
+    const recSel = document.getElementById('ev-recurrence');
+    const recUntil = document.getElementById('ev-recurrence-until');
+    const recWrap = document.getElementById('ev-recurrence-until-wrap');
+    if (recSel) recSel.value = '';
+    if (recUntil) recUntil.value = '';
+    if (recWrap) recWrap.classList.add('hidden');
     toggleEventAllDay();
     updateEventConflictHint();
     document.getElementById('modal-event').classList.remove('hidden');
@@ -1370,6 +1617,8 @@ window.ObsCalendar = (() => {
     const notes = document.getElementById('ev-notes').value.trim() || null;
     const startVal = allDay ? document.getElementById('ev-start-date').value : document.getElementById('ev-start').value;
     const endVal = allDay ? document.getElementById('ev-end-date').value : document.getElementById('ev-end').value;
+    const recFreq = document.getElementById('ev-recurrence')?.value || '';
+    const recUntil = document.getElementById('ev-recurrence-until')?.value || '';
 
     const ev = {
       id: `ev-${Date.now()}`,
@@ -1379,7 +1628,8 @@ window.ObsCalendar = (() => {
       all_day: allDay,
       status,
       source: 'manual',
-      notes
+      notes,
+      recurrence: recFreq ? { freq: recFreq, interval: 1, until: recUntil || null } : null
     };
 
     try {
@@ -1669,7 +1919,8 @@ window.ObsCalendar = (() => {
 
     const me = getSelfProfile();
     for (const ev of me.events || []) {
-      if (ev.all_day || ev.status === 'free' || !ev.start?.startsWith(today + 'T')) continue;
+      if (ev.all_day || ev.status === 'free' || !ev.start?.includes('T')) continue;
+      if (!eventMatchesDate(ev, today)) continue;
       const startM = parseHhmm(ev.start.slice(11, 16));
       if (startM !== null && startM - nowMin >= 1 && startM - nowMin <= 15) {
         fireReminder(`me:${today}:${ev.id}`, 'Скоро событие', `Через ${startM - nowMin} мин: ${ev.title} (${ev.start.slice(11, 16)})`);
@@ -1775,6 +2026,25 @@ window.ObsCalendar = (() => {
         document.querySelectorAll('[data-cal-scale]').forEach((b) => b.classList.toggle('active', b === btn));
         renderDatesGrid();
       });
+    });
+
+    document.querySelectorAll('[data-tl-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        tlMode = btn.dataset.tlMode;
+        renderDayTimeline();
+      });
+    });
+
+    document.getElementById('tl-group-filter')?.addEventListener('click', (e) => {
+      const pill = e.target.closest('[data-tl-group]');
+      if (!pill) return;
+      tlGroupFilter = pill.dataset.tlGroup;
+      renderDayTimeline();
+    });
+
+    document.getElementById('ev-recurrence')?.addEventListener('change', (e) => {
+      const wrap = document.getElementById('ev-recurrence-until-wrap');
+      if (wrap) wrap.classList.toggle('hidden', !e.target.value);
     });
 
     document.getElementById('btn-cal-prev')?.addEventListener('click', () => {
@@ -2230,6 +2500,27 @@ window.ObsCalendar = (() => {
         const eStr = hi >= 1440 ? '23:59' : fmtHhmm(hi);
         openEventModal(friendId, selectedDate, sStr, eStr);
       };
+
+      tlBoard.addEventListener('click', (e) => {
+        const dayHdr = e.target.closest('[data-wk-select-day]');
+        if (dayHdr) {
+          selectedDate = dayHdr.dataset.wkSelectDay;
+          renderDatesGrid();
+          renderSelectedAgenda();
+          renderDayTimeline();
+          return;
+        }
+        const wkCell = e.target.closest('.wk-cell[data-wk-date]');
+        if (!wkCell || document.body.classList.contains('guest-mode')) return;
+        const ymd = wkCell.dataset.wkDate;
+        const h = Number(wkCell.dataset.wkHour);
+        const sStr = `${String(h).padStart(2, '0')}:00`;
+        const eStr = h >= 23 ? '23:59' : `${String(h + 1).padStart(2, '0')}:00`;
+        selectedDate = ymd;
+        renderDatesGrid();
+        renderSelectedAgenda();
+        openEventModal('me', ymd, sStr, eStr);
+      });
 
       tlBoard.addEventListener('pointerdown', (e) => {
         const track = e.target.closest('.tl-track[data-tl-track]');

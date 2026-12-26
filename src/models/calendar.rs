@@ -68,6 +68,29 @@ pub enum ScheduleRule {
     },
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RecurrenceFreq {
+    Daily,
+    Weekly,
+    Weekdays,
+    Monthly,
+    Yearly,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EventRecurrence {
+    pub freq: RecurrenceFreq,
+    #[serde(default = "default_interval")]
+    pub interval: u16,
+    #[serde(default)]
+    pub until: Option<String>,
+}
+
+fn default_interval() -> u16 {
+    1
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CalendarEvent {
     pub id: String,
@@ -85,6 +108,8 @@ pub struct CalendarEvent {
     pub ics_uid: Option<String>,
     #[serde(default)]
     pub notes: Option<String>,
+    #[serde(default)]
+    pub recurrence: Option<EventRecurrence>,
 }
 
 fn default_source() -> String {

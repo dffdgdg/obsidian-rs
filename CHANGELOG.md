@@ -5,6 +5,31 @@
 
 ---
 
+## [0.6.0] — 2026-12-26
+
+### Добавлено
+- **Повторяющиеся события календаря (`CalendarEvent.recurrence`)** — [`src/models/calendar.rs`](src/models/calendar.rs), [`src/calendar/engine.rs`](src/calendar/engine.rs), [`web/js/calendar.js`](web/js/calendar.js), [`web/index.html`](web/index.html):
+  - Поддержка частот `daily`, `weekly`, `weekdays` (Пн–Пт), `monthly` (с корректным прижатием 31-го числа к концу февраля/месяца) и `yearly`, плюс опциональная дата окончания `until`.
+  - Единая логика на Rust-бэкенде (тест `test_recurring_calendar_events`) и в оффлайн-движке PWA, бейдж повтора в повестке дня и профиле человека, учёт в браузерных напоминаниях.
+- **Сводная недельная сетка 7×24 и фильтры по группам** — [`web/js/calendar.js`](web/js/calendar.js), [`web/styles.css`](web/styles.css):
+  - Переключатель `День | 7 дней` над почасовой сеткой (тепловая карта занятости всех участников с автопрокруткой к `08:00`, всплывающей сводкой свободных/занятых и кликом по свободной ячейке для быстрого создания события).
+  - Фильтры-пилюли по группам (`Все`, `Я`, `Друзья`, `Коллеги`, `Семья` и пользовательские группы).
+- **Голосовые заметки (`MediaRecorder`) и аудиоплееры** — [`web/js/editor.js`](web/js/editor.js), [`web/js/markdown.js`](web/js/markdown.js), [`web/js/blocks.js`](web/js/blocks.js), [`web/js/gdrive.js`](web/js/gdrive.js):
+  - Кнопка записи с микрофона прямо в тулбаре редактора (с таймером), сохранение через общую очередь `pendingAttachments` (оффлайн-PWA + Google Диск / GitHub / локальный `/api/attachments`).
+  - Автоматический рендеринг `<audio controls>` для `.webm`, `.ogg`, `.m4a`, `.mp3`, `.wav` в режиме чтения и блоках Notion; расширена загрузка `assets/` в Google Диске до 10 МБ.
+- **GitHub Sync 2.0 (атомарный через Git Trees API)** — [`web/js/sync.js`](web/js/sync.js):
+  - `pushToGitHub()` создаёт один атомарный коммит (заметки `.md`, профили `.obsidian-rust/friends/*.json`, бинарные медиа `assets/*` через `POST /git/blobs` и безопасные удаления ранее синхронизированных файлов).
+  - `pullFromGitHub()` дополнительно скачивает медиафайлы `assets/*` (до 10 МБ) в `IndexedDB` (`mediaCache`).
+- **Ссылка переноса настроек Google Диска для телефона (`#setup=...`)** — [`web/js/gdrive.js`](web/js/gdrive.js), [`web/js/app.js`](web/js/app.js):
+  - Кнопка `Ссылка для телефона` упаковывает только публичный `Client ID` и имя папки (без OAuth-токенов) в `#setup=<base64url>` и автоматически применяет их при открытии на другом устройстве.
+- **Опциональный шаблон Cloudflare Worker (`cloudflare-worker/`)** — [`cloudflare-worker/worker.js`](cloudflare-worker/worker.js), [`cloudflare-worker/wrangler.toml`](cloudflare-worker/wrangler.toml), [`cloudflare-worker/README.md`](cloudflare-worker/README.md):
+  - Прокси внешних `.ics` с обходом CORS и защитой от SSRF, read-only гостевой снимок календаря и Cron-дайджест в Telegram (полностью опционален).
+
+### Изменено
+- Обновлена версия кэша Service Worker в `web/sw.js` до `obsidian-rs-shell-v10`.
+
+---
+
 ## [0.5.1] — 2026-12-26
 
 ### Исправлено

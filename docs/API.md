@@ -66,7 +66,7 @@
 | `GET` | `/api/friends/{id}` | `owner` | Профиль одного человека по `id`. |
 | `PUT` | `/api/friends/{id}` | `owner` | Обновление профиля с привязкой `id` из пути. |
 | `DELETE` | `/api/friends/{id}` | `owner` | Удаление профиля человека. |
-| `POST` | `/api/friends/{id}/events` | `owner` | Добавляет разовое событие или отгул (`CalendarEvent`) к профилю. |
+| `POST` | `/api/friends/{id}/events` | `owner` | Добавляет разовое или повторяющееся событие/отгул (`CalendarEvent`, опц. поле `recurrence: { freq: "daily"|"weekly"|"weekdays"|"monthly"|"yearly", interval?: 1, until?: "YYYY-MM-DD" }`). |
 | `DELETE` | `/api/friends/{id}/events/{event_id}` | `owner` | Удаляет конкретное событие из профиля. |
 | `GET` | `/api/calendar/now` | `owner`, `guest` | Статус каждого профиля «сейчас» и время до смены статуса. Для `guest` скрывается `note_path`. |
 | `GET` | `/api/calendar/timeline?start_date=YYYY-MM-DD&days=N` | `owner`, `guest` | Развёрнутое расписание на `N` дней (`1..62`) с учётом часовых поясов, переходов через полночь и отгулов. |

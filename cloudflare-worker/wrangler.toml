@@ -1,0 +1,20 @@
+name = "obsidian-rs-worker"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+ALLOWED_ORIGIN = "*"
+
+# Optional KV namespace for guest calendar snapshot & morning Telegram digest:
+# [[kv_namespaces]]
+# binding = "CAL_KV"
+# id = "<your-kv-namespace-id>"
+
+# Optional Cron Trigger (e.g. every day at 06:00 UTC = 09:00 MSK):
+# [triggers]
+# crons = ["0 6 * * *"]
+
+# Set secrets via CLI (do NOT commit tokens here):
+#   wrangler secret put ACCESS_KEY
+#   wrangler secret put TELEGRAM_BOT_TOKEN
+#   wrangler secret put TELEGRAM_CHAT_ID

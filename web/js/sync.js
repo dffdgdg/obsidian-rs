@@ -260,6 +260,31 @@ window.ObsSync = (() => {
     return resp.json();
   }
 
+  function mimeFromPath(path) {
+    const ext = (path.split('.').pop() || '').toLowerCase();
+    const map = {
+      png: 'image/png',
+      jpg: 'image/jpeg',
+      jpeg: 'image/jpeg',
+      gif: 'image/gif',
+      webp: 'image/webp',
+      svg: 'image/svg+xml',
+      webm: 'audio/webm',
+      ogg: 'audio/ogg',
+      m4a: 'audio/mp4',
+      mp3: 'audio/mpeg',
+      wav: 'audio/wav'
+    };
+    return map[ext] || 'application/octet-stream';
+  }
+
+  function dataUrlToBase64(dataUrl) {
+    const idx = String(dataUrl || '').indexOf(',');
+    return idx >= 0 ? dataUrl.slice(idx + 1) : String(dataUrl || '');
+  }
+
+  const MEDIA_ASSET_RE = /\.(png|jpe?g|gif|webp|svg|webm|ogg|m4a|mp3|wav)$/i;
+
   async function pullFromGitHub() {
     const cfg = loadGhConfig();
     const logEl = document.getElementById('gh-log-box');
@@ -278,6 +303,13 @@ window.ObsSync = (() => {
       );
       const friendBlobs = (tree.tree || []).filter(
         (t) => t.type === 'blob' && t.path.startsWith('.obsidian-rust/friends/') && t.path.endsWith('.json')
+      );
+      const assetBlobs = (tree.tree || []).filter(
+        (t) =>
+          t.type === 'blob' &&
+          t.path.startsWith('assets/') &&
+          MEDIA_ASSET_RE.test(t.path) &&
+          Number(t.size || 0) <= 10 * 1024 * 1024
       );
 
       const loadedNotes = [];
@@ -304,11 +336,31 @@ window.ObsSync = (() => {
         await window.ObsDB.replaceAllFriends(loadedFriends);
       }
 
+      const localMedia = await window.ObsDB.getAllMediaCache();
+      const localMediaMap = new Map(localMedia.map((m) => [m.path, m]));
+      let pulledAssets = 0;
+      for (const item of assetBlobs) {
+        if (localMediaMap.get(item.path)?.md5Checksum === item.sha) continue;
+        const blob = await ghRequest(`/git/blobs/${item.sha}`, cfg);
+        const b64 = String(blob.content || '').replace(/\n/g, '');
+        const dataUrl = `data:${mimeFromPath(item.path)};base64,${b64}`;
+        await window.ObsDB.putMediaCache(item.path, dataUrl, item.sha);
+        pulledAssets++;
+      }
+
+      const managedPaths = [
+        ...mdBlobs.map((b) => b.path),
+        ...friendBlobs.map((b) => b.path),
+        ...assetBlobs.map((b) => b.path)
+      ];
+      await window.ObsDB.setMeta('github_sync_paths', managedPaths);
+
       if (logEl) {
-        logEl.textContent = `Скачано с GitHub (${cfg.repo}@${cfg.branch}): ${loadedNotes.length} заметок, ${loadedFriends.length} друзей.`;
+        logEl.textContent = `Скачано с GitHub (${cfg.repo}@${cfg.branch}): ${loadedNotes.length} заметок, ${loadedFriends.length} друзей, ${pulledAssets} медиа.`;
         logEl.classList.remove('hidden');
       }
       await window.ObsApp?.reloadFromCache();
+      await window.ObsCalendar?.refreshData?.();
       window.ObsApp?.showToast('Хранилище скачано с GitHub');
     } catch (err) {
       if (logEl) {
@@ -326,56 +378,151 @@ window.ObsSync = (() => {
       return;
     }
     try {
-      const notes = await window.ObsDB.getAllNotes();
-      const friends = await window.ObsDB.getAllFriends();
+      // 1) Convert queued offline attachments into real assets/* paths before building tree
+      const pendingAtts = await window.ObsDB.getPendingAttachments();
+      const pathRemap = new Map();
+      const uploadedBlobs = [];
+      for (const att of pendingAtts) {
+        const safeName = (att.filename || 'file.bin').replace(/[^a-zA-Z0-9._-]/g, '_');
+        const realPath = `assets/${Date.now()}_${safeName}`;
+        const blobRes = await ghRequest('/git/blobs', cfg, {
+          method: 'POST',
+          body: JSON.stringify({ content: dataUrlToBase64(att.dataUrl), encoding: 'base64' })
+        });
+        await window.ObsDB.putMediaCache(realPath, att.dataUrl, blobRes.sha);
+        uploadedBlobs.push({ path: realPath, sha: blobRes.sha });
+        if (att.placeholderPath) pathRemap.set(att.placeholderPath, realPath);
+        await window.ObsDB.deletePendingAttachment(att.id, att.placeholderPath);
+      }
 
-      const files = [];
+      if (pathRemap.size > 0) {
+        const cachedNotes = await window.ObsDB.getAllNotes();
+        for (const n of cachedNotes) {
+          let txt = n.content || '';
+          for (const [oldP, newP] of pathRemap.entries()) txt = txt.split(oldP).join(newP);
+          if (txt !== n.content) {
+            n.content = txt;
+            await window.ObsDB.putNote(n);
+          }
+        }
+        const curPending = await window.ObsDB.getPendingNotes();
+        for (const ch of curPending) {
+          if (!ch.content) continue;
+          let txt = ch.content;
+          for (const [oldP, newP] of pathRemap.entries()) txt = txt.split(oldP).join(newP);
+          if (txt !== ch.content) {
+            ch.content = txt;
+            await window.ObsDB.queueNoteChange(ch);
+          }
+        }
+      }
+
+      // 2) Fetch current branch HEAD & recursive tree
+      const ref = await ghRequest(`/git/ref/heads/${encodeURIComponent(cfg.branch)}`, cfg);
+      const parentSha = ref.object.sha;
+      const parentCommit = await ghRequest(`/git/commits/${parentSha}`, cfg);
+      const baseTreeSha = parentCommit.tree.sha;
+      const remoteTree = await ghRequest(`/git/trees/${baseTreeSha}?recursive=1`, cfg);
+      const remotePaths = new Set((remoteTree.tree || []).filter((t) => t.type === 'blob').map((t) => t.path));
+
+      const [notes, friends, mediaCache, pendingNotes, pendingFriends, prevManaged] = await Promise.all([
+        window.ObsDB.getAllNotes(),
+        window.ObsDB.getAllFriends(),
+        window.ObsDB.getAllMediaCache(),
+        window.ObsDB.getPendingNotes(),
+        window.ObsDB.getPendingFriends(),
+        window.ObsDB.getMeta('github_sync_paths', [])
+      ]);
+
+      const treeEntries = [];
+      const nextManagedPaths = new Set();
+
       for (const n of notes) {
-        files.push({ path: n.path, content: n.content });
+        treeEntries.push({ path: n.path, mode: '100644', type: 'blob', content: n.content || '' });
+        nextManagedPaths.add(n.path);
       }
       for (const f of friends) {
-        files.push({
-          path: `.obsidian-rust/friends/${f.id}.json`,
-          content: JSON.stringify(f, null, 2)
+        const fPath = `.obsidian-rust/friends/${f.id}.json`;
+        treeEntries.push({ path: fPath, mode: '100644', type: 'blob', content: JSON.stringify(f, null, 2) });
+        nextManagedPaths.add(fPath);
+      }
+      for (const ub of uploadedBlobs) {
+        treeEntries.push({ path: ub.path, mode: '100644', type: 'blob', sha: ub.sha });
+        nextManagedPaths.add(ub.path);
+      }
+      let extraAssets = 0;
+      for (const m of mediaCache) {
+        if (!m?.path || !m.path.startsWith('assets/') || !m.dataUrl) continue;
+        nextManagedPaths.add(m.path);
+        if (remotePaths.has(m.path) || uploadedBlobs.some((b) => b.path === m.path)) continue;
+        const blobRes = await ghRequest('/git/blobs', cfg, {
+          method: 'POST',
+          body: JSON.stringify({ content: dataUrlToBase64(m.dataUrl), encoding: 'base64' })
         });
+        treeEntries.push({ path: m.path, mode: '100644', type: 'blob', sha: blobRes.sha });
+        extraAssets++;
       }
 
-      let pushed = 0;
-      for (const file of files) {
-        let sha = undefined;
-        try {
-          const existing = await ghRequest(
-            `/contents/${file.path.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(cfg.branch)}`,
-            cfg
-          );
-          sha = existing.sha;
-          if (existing.content && base64ToUtf8(existing.content) === file.content) {
-            continue; // unchanged
-          }
-        } catch {
-          // new file
+      // 3) Compute safe deletions ONLY for previously managed vault files or explicitly deleted pending ops
+      const deleteCandidates = new Set();
+      for (const oldP of prevManaged || []) {
+        if (!nextManagedPaths.has(oldP) && remotePaths.has(oldP)) {
+          deleteCandidates.add(oldP);
         }
-        await ghRequest(
-          `/contents/${file.path.split('/').map(encodeURIComponent).join('/')}`,
-          cfg,
-          {
-            method: 'PUT',
-            body: JSON.stringify({
-              message: `Sync ${file.path} from Obsidian RS PWA`,
-              content: utf8ToBase64(file.content),
-              branch: cfg.branch,
-              ...(sha ? { sha } : {})
-            })
-          }
-        );
-        pushed++;
       }
+      for (const ch of pendingNotes) {
+        if (ch.deleted && remotePaths.has(ch.path) && !nextManagedPaths.has(ch.path)) {
+          deleteCandidates.add(ch.path);
+        }
+      }
+      for (const op of pendingFriends) {
+        const fPath = `.obsidian-rust/friends/${op.id}.json`;
+        if (op.deleted && remotePaths.has(fPath) && !nextManagedPaths.has(fPath)) {
+          deleteCandidates.add(fPath);
+        }
+      }
+      for (const delP of deleteCandidates) {
+        treeEntries.push({ path: delP, mode: '100644', type: 'blob', sha: null });
+      }
+
+      const newTree = await ghRequest('/git/trees', cfg, {
+        method: 'POST',
+        body: JSON.stringify({ base_tree: baseTreeSha, tree: treeEntries })
+      });
+
+      if (newTree.sha === baseTreeSha) {
+        await window.ObsDB.clearPendingNotes();
+        await window.ObsDB.clearPendingFriends();
+        await window.ObsDB.setMeta('github_sync_paths', Array.from(nextManagedPaths));
+        await refreshPendingBadge();
+        if (logEl) {
+          logEl.textContent = `GitHub (${cfg.repo}@${cfg.branch}): изменений нет — всё уже синхронизировано.`;
+          logEl.classList.remove('hidden');
+        }
+        window.ObsApp?.showToast('Изменений для отправки в GitHub нет');
+        return;
+      }
+
+      const commitMsg = `Sync Obsidian RS (${notes.length} notes, ${friends.length} friends${uploadedBlobs.length + extraAssets ? `, +${uploadedBlobs.length + extraAssets} media` : ''}${deleteCandidates.size ? `, -${deleteCandidates.size} del` : ''})`;
+      const newCommit = await ghRequest('/git/commits', cfg, {
+        method: 'POST',
+        body: JSON.stringify({ message: commitMsg, tree: newTree.sha, parents: [parentSha] })
+      });
+      await ghRequest(`/git/refs/heads/${encodeURIComponent(cfg.branch)}`, cfg, {
+        method: 'PATCH',
+        body: JSON.stringify({ sha: newCommit.sha })
+      });
+
+      await window.ObsDB.clearPendingNotes();
+      await window.ObsDB.clearPendingFriends();
+      await window.ObsDB.setMeta('github_sync_paths', Array.from(nextManagedPaths));
+      await refreshPendingBadge();
 
       if (logEl) {
-        logEl.textContent = `Отправлено в GitHub (${cfg.repo}@${cfg.branch}): обновлено файлов ${pushed} (всего проверено ${files.length}).`;
+        logEl.textContent = `Атомарный коммит в GitHub (${cfg.repo}@${cfg.branch}): ${newCommit.sha.slice(0, 7)} • заметок ${notes.length}, друзей ${friends.length}, медиа +${uploadedBlobs.length + extraAssets}, удалено ${deleteCandidates.size}.`;
         logEl.classList.remove('hidden');
       }
-      window.ObsApp?.showToast(`Отправлено файлов в GitHub: ${pushed}`);
+      window.ObsApp?.showToast(`GitHub синхронизирован (коммит ${newCommit.sha.slice(0, 7)})`);
     } catch (err) {
       if (logEl) {
         logEl.textContent = `Ошибка GitHub Push: ${err.message}`;
