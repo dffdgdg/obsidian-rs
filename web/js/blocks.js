@@ -9,25 +9,25 @@ window.ObsBlocks = (() => {
   let containerEl = null;
 
   const SLASH_COMMANDS = [
-    { id: 'paragraph', icon: 'type', label: 'Текст', desc: 'Обычный абзац', kw: 'text p абзац' },
-    { id: 'h1', icon: 'heading1', label: 'Заголовок 1', desc: 'Крупный раздел (#)', kw: 'h1 heading заголовок 1' },
-    { id: 'h2', icon: 'heading2', label: 'Заголовок 2', desc: 'Средний раздел (##)', kw: 'h2 heading заголовок 2' },
-    { id: 'h3', icon: 'heading3', label: 'Заголовок 3', desc: 'Подзаголовок (###)', kw: 'h3 heading заголовок 3' },
-    { id: 'todo', icon: 'checkSquare', label: 'Список задач', desc: 'Чекбокс - [ ]', kw: 'todo task чекбокс задача' },
-    { id: 'bullet', icon: 'list', label: 'Маркированный список', desc: 'Пункты с точками', kw: 'bullet ul список' },
-    { id: 'numbered', icon: 'listOrdered', label: 'Нумерованный список', desc: '1. 2. 3.', kw: 'numbered ol номер' },
-    { id: 'toggle', icon: 'toggleRight', label: 'Сворачиваемый блок', desc: 'Toggle / спойлер как в Notion', kw: 'toggle details спойлер скрытый' },
-    { id: 'callout', icon: 'alertCircle', label: 'Выноска (Callout)', desc: 'Подсвеченная заметка или совет', kw: 'callout note tip выноска' },
-    { id: 'quote', icon: 'quote', label: 'Цитата', desc: 'Блок цитаты (>)', kw: 'quote цитата' },
-    { id: 'code', icon: 'code', label: 'Блок кода', desc: 'Фрагмент кода с подсветкой', kw: 'code snippet код' },
-    { id: 'table', icon: 'table', label: 'Таблица', desc: 'Интерактивная сетка', kw: 'table таблица' },
-    { id: 'columns', icon: 'columns', label: '2 колонки', desc: 'Две колонки текста рядом', kw: 'columns split колонки' },
-    { id: 'divider', icon: 'minus', label: 'Разделитель', desc: 'Горизонтальная линия', kw: 'divider hr линия' },
-    { id: 'diagram', icon: 'network', label: 'Диаграмма (Mermaid)', desc: 'Блок-схема, pie или sequence', kw: 'mermaid diagram chart схема диаграмма' },
-    { id: 'math', icon: 'hash', label: 'Формула (LaTeX)', desc: 'Математическая формула оффлайн', kw: 'math latex formula формула' },
-    { id: 'wikilink', icon: 'link2', label: 'Ссылка на заметку [[ ]]', desc: 'Связать с другой заметкой', kw: 'link wikilink ссылка' },
-    { id: 'transclude', icon: 'fileText', label: 'Встроить заметку ![[ ]]', desc: 'Показать содержимое заметки внутри', kw: 'embed transclude встроить превью' },
-    { id: 'today', icon: 'calendar', label: 'Сегодняшняя дата', desc: 'Вставить YYYY-MM-DD', kw: 'date today дата сегодня' }
+    { id: 'paragraph', group: 'Текст и списки', icon: 'type', label: 'Текст', desc: 'Обычный абзац', kw: 'text p абзац' },
+    { id: 'h1', group: 'Текст и списки', icon: 'heading1', label: 'Заголовок 1', desc: 'Крупный раздел (#)', kw: 'h1 heading заголовок 1' },
+    { id: 'h2', group: 'Текст и списки', icon: 'heading2', label: 'Заголовок 2', desc: 'Средний раздел (##)', kw: 'h2 heading заголовок 2' },
+    { id: 'h3', group: 'Текст и списки', icon: 'heading3', label: 'Заголовок 3', desc: 'Подзаголовок (###)', kw: 'h3 heading заголовок 3' },
+    { id: 'todo', group: 'Текст и списки', icon: 'checkSquare', label: 'Список задач', desc: 'Чекбокс - [ ]', kw: 'todo task чекбокс задача' },
+    { id: 'bullet', group: 'Текст и списки', icon: 'list', label: 'Маркированный список', desc: 'Пункты с точками', kw: 'bullet ul список' },
+    { id: 'numbered', group: 'Текст и списки', icon: 'listOrdered', label: 'Нумерованный список', desc: '1. 2. 3.', kw: 'numbered ol номер' },
+    { id: 'toggle', group: 'Структура', icon: 'toggleRight', label: 'Сворачиваемый блок', desc: 'Toggle / спойлер', kw: 'toggle details спойлер скрытый' },
+    { id: 'callout', group: 'Структура', icon: 'alertCircle', label: 'Выноска (Callout)', desc: 'Подсвеченная заметка', kw: 'callout note tip выноска' },
+    { id: 'quote', group: 'Структура', icon: 'quote', label: 'Цитата', desc: 'Блок цитаты (>)', kw: 'quote цитата' },
+    { id: 'columns', group: 'Структура', icon: 'columns', label: '2 колонки', desc: 'Две колонки рядом', kw: 'columns split колонки' },
+    { id: 'table', group: 'Структура', icon: 'table', label: 'Таблица', desc: 'Интерактивная сетка', kw: 'table таблица' },
+    { id: 'divider', group: 'Структура', icon: 'minus', label: 'Разделитель', desc: 'Горизонтальная линия', kw: 'divider hr линия' },
+    { id: 'code', group: 'Вставка и код', icon: 'code', label: 'Блок кода', desc: 'Фрагмент кода', kw: 'code snippet код' },
+    { id: 'diagram', group: 'Вставка и код', icon: 'network', label: 'Диаграмма (Mermaid)', desc: 'Блок-схема, pie, sequence', kw: 'mermaid diagram chart схема диаграмма' },
+    { id: 'math', group: 'Вставка и код', icon: 'hash', label: 'Формула (LaTeX)', desc: 'Формула оффлайн', kw: 'math latex formula формула' },
+    { id: 'wikilink', group: 'Вставка и код', icon: 'link2', label: 'Ссылка [[ ]]', desc: 'Связать с заметкой', kw: 'link wikilink ссылка' },
+    { id: 'transclude', group: 'Вставка и код', icon: 'fileText', label: 'Встроить заметку ![[ ]]', desc: 'Превью заметки внутри', kw: 'embed transclude встроить превью' },
+    { id: 'today', group: 'Вставка и код', icon: 'calendar', label: 'Сегодняшняя дата', desc: 'Вставить YYYY-MM-DD', kw: 'date today дата сегодня' }
   ];
 
   function uid() {
@@ -775,17 +775,23 @@ window.ObsBlocks = (() => {
     }
     if (slashState.selectedIdx >= cmds.length) slashState.selectedIdx = 0;
 
+    let lastGroup = '';
     menu.innerHTML = cmds
-      .map(
-        (c, i) => `
+      .map((c, i) => {
+        const hdr =
+          !slashState.query.trim() && c.group !== lastGroup
+            ? `<div class="slash-group-hdr">${c.group}</div>`
+            : '';
+        lastGroup = c.group;
+        return `${hdr}
       <div class="slash-item ${i === slashState.selectedIdx ? 'selected' : ''}" data-slash-cmd="${c.id}">
         <span class="slash-ico">${window.ObsIcons.svg(c.icon, 16)}</span>
         <div class="slash-txt">
           <div class="slash-lbl">${c.label}</div>
           <div class="slash-desc">${c.desc}</div>
         </div>
-      </div>`
-      )
+      </div>`;
+      })
       .join('');
 
     if (isMobileViewport()) {
@@ -982,7 +988,10 @@ window.ObsBlocks = (() => {
   // --- Floating Selection Bubble Toolbar ---
   function updateSelectionBubble(ta) {
     const bubble = document.getElementById('selection-bubble');
-    if (!bubble || !ta) return;
+    if (!bubble || !ta || isMobileViewport()) {
+      bubble?.classList.add('hidden');
+      return;
+    }
     const start = ta.selectionStart;
     const end = ta.selectionEnd;
     if (end <= start) {
@@ -1468,19 +1477,15 @@ window.ObsBlocks = (() => {
       // Inline formatting shortcuts Ctrl+B / Ctrl+I
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
         e.preventDefault();
-        const s = ta.selectionStart;
-        const en = ta.selectionEnd;
-        const sel = ta.value.slice(s, en) || 'текст';
-        ta.setRangeText(`**${sel}**`, s, en, 'select');
+        applyToggleWrapOnTextarea(ta, '**');
         b.text = ta.value;
+        autoGrow(ta);
         notifyChanged();
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'i') {
         e.preventDefault();
-        const s = ta.selectionStart;
-        const en = ta.selectionEnd;
-        const sel = ta.value.slice(s, en) || 'текст';
-        ta.setRangeText(`*${sel}*`, s, en, 'select');
+        applyToggleWrapOnTextarea(ta, '*');
         b.text = ta.value;
+        autoGrow(ta);
         notifyChanged();
       }
     });
@@ -1492,7 +1497,14 @@ window.ObsBlocks = (() => {
       setTimeout(() => {
         if (slashState.open || acState.open || blockMenuId) return;
         const curFocus = document.activeElement;
-        if (curFocus && (curFocus.closest('#slash-menu') || curFocus.closest('#block-ac-popup') || curFocus.closest('#selection-bubble'))) {
+        if (
+          curFocus &&
+          (curFocus.closest('#slash-menu') ||
+            curFocus.closest('#block-ac-popup') ||
+            curFocus.closest('#selection-bubble') ||
+            curFocus.closest('#mobile-kb-bar') ||
+            curFocus.closest('#mobile-kb-submenu'))
+        ) {
           return;
         }
         if (!containerEl.contains(curFocus) || curFocus !== ta) {
@@ -1670,6 +1682,7 @@ window.ObsBlocks = (() => {
       if (
         !e.target.closest('#slash-menu') &&
         !e.target.closest('#mobile-kb-bar') &&
+        !e.target.closest('#mobile-kb-submenu') &&
         !e.target.closest('[data-blk-add]') &&
         !e.target.closest('#btn-append-block') &&
         !e.target.closest('[data-md-slash]')
@@ -1695,18 +1708,80 @@ window.ObsBlocks = (() => {
     });
   }
 
-  function ensureActiveOrAppendBlock() {
-    let b = activeBlockId ? docState.blocks.find((x) => x.id === activeBlockId) : null;
-    if (!b) {
-      b = docState.blocks[docState.blocks.length - 1];
+  function getActiveBlockAndTa() {
+    const focused = document.activeElement;
+    if (focused && focused.tagName === 'TEXTAREA' && focused.dataset?.blkTa) {
+      const fb = docState.blocks.find((x) => x.id === focused.dataset.blkTa);
+      if (fb) {
+        activeBlockId = fb.id;
+        return { block: fb, ta: focused };
+      }
     }
+    if (activeBlockId) {
+      const existingBlock = docState.blocks.find((x) => x.id === activeBlockId);
+      const existingTa = containerEl?.querySelector(`textarea[data-blk-ta="${activeBlockId}"]`);
+      if (existingBlock && existingTa) {
+        return { block: existingBlock, ta: existingTa };
+      }
+    }
+    let b = activeBlockId ? docState.blocks.find((x) => x.id === activeBlockId) : null;
+    if (!b) b = docState.blocks[docState.blocks.length - 1];
     if (!b) {
       b = makeBlock('paragraph', { text: '' });
       docState.blocks.push(b);
       notifyChanged();
     }
     focusBlock(b.id, 'end');
-    return b;
+    const ta = containerEl?.querySelector(`textarea[data-blk-ta="${b.id}"]`);
+    return { block: b, ta };
+  }
+
+  function hasMarkerAround(text, start, end, wrapStr) {
+    const wl = wrapStr.length;
+    if (start < wl || end + wl > text.length) return false;
+    if (text.slice(start - wl, start) !== wrapStr || text.slice(end, end + wl) !== wrapStr) return false;
+    if (wrapStr === '*') {
+      const doubleAround =
+        start >= 2 && end + 2 <= text.length && text.slice(start - 2, start) === '**' && text.slice(end, end + 2) === '**';
+      const tripleAround =
+        start >= 3 && end + 3 <= text.length && text.slice(start - 3, start) === '***' && text.slice(end, end + 3) === '***';
+      if (doubleAround && !tripleAround) return false;
+    }
+    return true;
+  }
+
+  function hasMarkerInside(sel, wrapStr) {
+    const wl = wrapStr.length;
+    if (sel.length < wl * 2 || !sel.startsWith(wrapStr) || !sel.endsWith(wrapStr)) return false;
+    if (wrapStr === '*') {
+      const doubleIn = sel.length >= 4 && sel.startsWith('**') && sel.endsWith('**');
+      const tripleIn = sel.length >= 6 && sel.startsWith('***') && sel.endsWith('***');
+      if (doubleIn && !tripleIn) return false;
+    }
+    return true;
+  }
+
+  function applyToggleWrapOnTextarea(ta, wrapStr) {
+    const s = ta.selectionStart;
+    const en = ta.selectionEnd;
+    const val = ta.value;
+    const wl = wrapStr.length;
+
+    if (en > s) {
+      const sel = val.slice(s, en);
+      if (hasMarkerInside(sel, wrapStr)) {
+        const inner = sel.slice(wl, sel.length - wl);
+        ta.setRangeText(inner, s, en, 'select');
+      } else if (hasMarkerAround(val, s, en, wrapStr)) {
+        ta.setRangeText(sel, s - wl, en + wl, 'select');
+      } else {
+        ta.setRangeText(`${wrapStr}${sel}${wrapStr}`, s, en, 'end');
+        try { ta.setSelectionRange(s + wl, en + wl); } catch {}
+      }
+    } else {
+      ta.setRangeText(`${wrapStr}${wrapStr}`, s, s, 'end');
+      try { ta.setSelectionRange(s + wl, s + wl); } catch {}
+    }
   }
 
   function toggleSlashFromToolbar(anchorEl) {
@@ -1714,52 +1789,48 @@ window.ObsBlocks = (() => {
       closeSlashMenu();
       return;
     }
-    const b = ensureActiveOrAppendBlock();
-    const ta = containerEl?.querySelector(`textarea[data-blk-ta="${b.id}"]`);
-    openSlashMenu(b.id, ta || anchorEl, '', -1);
+    const { block, ta } = getActiveBlockAndTa();
+    openSlashMenu(block.id, ta || anchorEl, '', -1);
   }
 
   function transformActiveBlock(type) {
-    const b = ensureActiveOrAppendBlock();
-    b.type = b.type === type ? 'paragraph' : type;
-    if (b.type === 'todo') b.checked = false;
+    const { block, ta } = getActiveBlockAndTa();
+    const caret = ta ? ta.selectionStart : 'end';
+    block.type = block.type === type ? 'paragraph' : type;
+    if (block.type === 'todo') block.checked = false;
     notifyChanged();
-    focusBlock(b.id, 'end');
+    focusBlock(block.id, caret);
   }
 
   function indentActiveBlock(delta) {
-    const b = ensureActiveOrAppendBlock();
-    if (!['todo', 'bullet', 'numbered'].includes(b.type)) {
-      if (delta > 0) b.type = 'bullet';
+    const { block, ta } = getActiveBlockAndTa();
+    const caret = ta ? ta.selectionStart : 'end';
+    if (!['todo', 'bullet', 'numbered'].includes(block.type)) {
+      if (delta > 0) block.type = 'bullet';
     }
-    b.indent = Math.max(0, Math.min(4, (b.indent || 0) + delta));
+    block.indent = Math.max(0, Math.min(4, (block.indent || 0) + delta));
     notifyChanged();
-    focusBlock(b.id, 'end');
+    focusBlock(block.id, caret);
   }
 
   function wrapActiveBlockSelection(wrapStr) {
-    const b = ensureActiveOrAppendBlock();
-    const ta = containerEl?.querySelector(`textarea[data-blk-ta="${b.id}"]`);
+    const { block, ta } = getActiveBlockAndTa();
     if (!ta) return;
-    const s = ta.selectionStart;
-    const en = ta.selectionEnd;
-    const sel = ta.value.slice(s, en) || 'текст';
-    ta.setRangeText(`${wrapStr}${sel}${wrapStr}`, s, en, 'select');
-    b.text = ta.value;
+    applyToggleWrapOnTextarea(ta, wrapStr);
+    block.text = ta.value;
     autoGrow(ta);
     notifyChanged();
     ta.focus();
   }
 
   function insertIntoActiveBlock(text) {
-    const b = ensureActiveOrAppendBlock();
-    const ta = containerEl?.querySelector(`textarea[data-blk-ta="${b.id}"]`);
+    const { block, ta } = getActiveBlockAndTa();
     if (!ta) return;
     const s = ta.selectionStart;
     ta.setRangeText(text, s, ta.selectionEnd, 'end');
-    b.text = ta.value;
+    block.text = ta.value;
     autoGrow(ta);
-    checkBlockAutocomplete(b.id, ta);
+    checkBlockAutocomplete(block.id, ta);
     notifyChanged();
     ta.focus();
   }
@@ -1776,6 +1847,7 @@ window.ObsBlocks = (() => {
     indentActiveBlock,
     wrapActiveBlockSelection,
     insertIntoActiveBlock,
+    applyToggleWrapOnTextarea,
     isMenuOpen: () => Boolean(slashState.open || acState.open || blockMenuId),
     bindEvents
   };

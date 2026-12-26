@@ -323,11 +323,14 @@ window.ObsEditor = (() => {
       window.ObsApp?.showToast('Нажмите на блок текста, чтобы отформатировать');
       return;
     }
-    const start = ta.selectionStart;
-    const end = ta.selectionEnd;
-    const val = ta.value;
-    const sel = val.slice(start, end) || 'текст';
-    ta.setRangeText(`${wrapStr}${sel}${wrapStr}`, start, end, 'select');
+    if (window.ObsBlocks?.applyToggleWrapOnTextarea) {
+      window.ObsBlocks.applyToggleWrapOnTextarea(ta, wrapStr);
+    } else {
+      const start = ta.selectionStart;
+      const end = ta.selectionEnd;
+      const sel = ta.value.slice(start, end);
+      ta.setRangeText(`${wrapStr}${sel}${wrapStr}`, start, end, 'end');
+    }
     ta.focus();
     ta.dispatchEvent(new Event('input', { bubbles: true }));
   }
@@ -596,7 +599,53 @@ window.ObsEditor = (() => {
 
   function setupMobileKeyboardBar() {
     const bar = document.getElementById('mobile-kb-bar');
-    if (!bar) return;
+    const sub = document.getElementById('mobile-kb-submenu');
+    if (!bar || !sub) return;
+    let activeGroup = null;
+    let autoStyleOpen = false;
+
+    const GROUPS = {
+      style: [
+        { act: 'bold', html: window.ObsIcons.svg('bold', 15), title: 'Жирный' },
+        { act: 'italic', html: window.ObsIcons.svg('italic', 15), title: 'Курсив' },
+        { act: 'strike', html: window.ObsIcons.svg('strikethrough', 15), title: 'Зачёркнутый' },
+        { act: 'code', html: window.ObsIcons.svg('code', 15), title: 'Код' }
+      ],
+      struct: [
+        { act: 'h1', html: 'H1', title: 'Заголовок 1' },
+        { act: 'h2', html: 'H2', title: 'Заголовок 2' },
+        { act: 'h3', html: 'H3', title: 'Заголовок 3' },
+        { act: 'bullet', html: window.ObsIcons.svg('list', 15), title: 'Маркированный список' },
+        { act: 'numbered', html: window.ObsIcons.svg('listOrdered', 15), title: 'Нумерованный список' },
+        { act: 'quote', html: window.ObsIcons.svg('quote', 14), title: 'Цитата' },
+        { act: 'indent', html: '⇥', title: 'Отступ вправо' },
+        { act: 'outdent', html: '⇤', title: 'Отступ влево' }
+      ]
+    };
+
+    const closeSubmenu = () => {
+      activeGroup = null;
+      autoStyleOpen = false;
+      sub.classList.add('hidden');
+      bar.querySelectorAll('[data-mkb-group]').forEach((b) => b.classList.remove('active'));
+    };
+
+    const openSubmenu = (groupName, isAuto = false) => {
+      const items = GROUPS[groupName];
+      if (!items) return;
+      activeGroup = groupName;
+      autoStyleOpen = isAuto;
+      sub.innerHTML = items
+        .map(
+          (it) =>
+            `<button type="button" class="mkb-btn mkb-sub-btn" data-mkb="${it.act}" title="${it.title}">${it.html}</button>`
+        )
+        .join('');
+      sub.classList.remove('hidden');
+      bar.querySelectorAll('[data-mkb-group]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.mkbGroup === groupName);
+      });
+    };
 
     const updateViewportVars = () => {
       const vv = window.visualViewport;
@@ -619,8 +668,27 @@ window.ObsEditor = (() => {
       const inEditor =
         Boolean(ae && (ae.id === 'note-editor' || ae.dataset?.blkTa)) ||
         Boolean(window.ObsBlocks?.isMenuOpen?.());
-      bar.classList.toggle('hidden', !(isMob && inNotes && inEditor));
+      const show = isMob && inNotes && inEditor;
+      bar.classList.toggle('hidden', !show);
+      if (!show) closeSubmenu();
+      document.body.classList.toggle('mkb-sub-open', show && Boolean(activeGroup));
     };
+
+    // Context-aware: auto-show Style submenu when text is selected on mobile
+    document.addEventListener('selectionchange', () => {
+      if (window.innerWidth > 860 || bar.classList.contains('hidden')) return;
+      if (window.ObsBlocks?.isMenuOpen?.()) return;
+      const ae = document.activeElement;
+      if (!ae || ae.tagName !== 'TEXTAREA' || !(ae.id === 'note-editor' || ae.dataset?.blkTa)) return;
+      const hasSel = ae.selectionEnd > ae.selectionStart;
+      if (hasSel && !activeGroup) {
+        openSubmenu('style', true);
+        document.body.classList.add('mkb-sub-open');
+      } else if (!hasSel && autoStyleOpen) {
+        closeSubmenu();
+        document.body.classList.remove('mkb-sub-open');
+      }
+    });
 
     window.visualViewport?.addEventListener('resize', syncBarVisibility);
     window.visualViewport?.addEventListener('scroll', updateViewportVars);
@@ -628,24 +696,22 @@ window.ObsEditor = (() => {
     document.addEventListener('focusin', () => setTimeout(syncBarVisibility, 40));
     document.addEventListener('focusout', () => setTimeout(syncBarVisibility, 180));
 
-    // Crucial: preventDefault on mousedown keeps mobile keyboard open & textarea focused!
-    bar.addEventListener('mousedown', (e) => e.preventDefault());
-    bar.addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-mkb]');
-      if (!btn) return;
-      e.preventDefault();
-      const act = btn.dataset.mkb;
-
+    const runAction = (act, anchorBtn) => {
       if (act === 'hidekb') {
+        closeSubmenu();
         window.ObsBlocks?.closeSlashMenu?.();
         document.activeElement?.blur?.();
         bar.classList.add('hidden');
+        document.body.classList.remove('mkb-sub-open');
         return;
       }
 
       if (currentMode === 'notion') {
-        if (act === 'slash') window.ObsBlocks.toggleSlashFromToolbar(btn);
-        else if (['h1', 'h2', 'todo', 'bullet', 'numbered', 'quote'].includes(act)) {
+        if (act === 'slash') {
+          closeSubmenu();
+          document.body.classList.remove('mkb-sub-open');
+          window.ObsBlocks.toggleSlashFromToolbar(anchorBtn);
+        } else if (['h1', 'h2', 'h3', 'todo', 'bullet', 'numbered', 'quote'].includes(act)) {
           window.ObsBlocks.transformActiveBlock(act);
         } else if (act === 'bold') window.ObsBlocks.wrapActiveBlockSelection('**');
         else if (act === 'italic') window.ObsBlocks.wrapActiveBlockSelection('*');
@@ -657,10 +723,13 @@ window.ObsEditor = (() => {
         else if (act === 'outdent') window.ObsBlocks.indentActiveBlock(-1);
       } else {
         if (act === 'slash') {
+          closeSubmenu();
+          document.body.classList.remove('mkb-sub-open');
           setMode('notion');
-          window.ObsBlocks.toggleSlashFromToolbar(btn);
+          window.ObsBlocks.toggleSlashFromToolbar(anchorBtn);
         } else if (act === 'h1') prefixLine('# ');
         else if (act === 'h2') prefixLine('## ');
+        else if (act === 'h3') prefixLine('### ');
         else if (act === 'todo') prefixLine('- [ ] ');
         else if (act === 'bullet') prefixLine('- ');
         else if (act === 'numbered') prefixLine('1. ');
@@ -684,6 +753,34 @@ window.ObsEditor = (() => {
         }
       }
       setTimeout(syncBarVisibility, 30);
+    };
+
+    // Crucial: preventDefault on mousedown/touchstart preserves textarea selection & keeps keyboard open!
+    bar.addEventListener('mousedown', (e) => e.preventDefault());
+    sub.addEventListener('mousedown', (e) => e.preventDefault());
+
+    bar.addEventListener('click', (e) => {
+      const grpBtn = e.target.closest('[data-mkb-group]');
+      if (grpBtn) {
+        e.preventDefault();
+        const g = grpBtn.dataset.mkbGroup;
+        window.ObsBlocks?.closeSlashMenu?.();
+        if (activeGroup === g && !autoStyleOpen) closeSubmenu();
+        else openSubmenu(g, false);
+        document.body.classList.toggle('mkb-sub-open', Boolean(activeGroup));
+        return;
+      }
+      const btn = e.target.closest('[data-mkb]');
+      if (!btn) return;
+      e.preventDefault();
+      runAction(btn.dataset.mkb, btn);
+    });
+
+    sub.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-mkb]');
+      if (!btn) return;
+      e.preventDefault();
+      runAction(btn.dataset.mkb, btn);
     });
   }
 
