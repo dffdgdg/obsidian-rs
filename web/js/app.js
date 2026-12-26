@@ -1561,6 +1561,7 @@ window.ObsApp = (() => {
       const next = cur === 'dark' ? 'light' : 'dark';
       document.documentElement.setAttribute('data-theme', next);
       localStorage.setItem('obs_theme', next);
+      if (typeof applyAccent === 'function') applyAccent(localStorage.getItem('obs_accent') || 'teal', next);
       const sel = document.getElementById('set-theme-select');
       if (sel) sel.value = next;
       applyThemeIcon(next);
@@ -1634,23 +1635,92 @@ window.ObsApp = (() => {
       document.documentElement.style.setProperty('--editor-font-size', sz);
       localStorage.setItem('obs_editor_font_size', sz);
     };
+    const applyFontFamily = (fam) => {
+      const map = {
+        sans: 'var(--font-sans)',
+        serif: 'var(--font-serif)',
+        mono: 'var(--font-mono)'
+      };
+      document.documentElement.style.setProperty('--editor-font-family', map[fam] || map.sans);
+      localStorage.setItem('obs_editor_font_family', fam in map ? fam : 'sans');
+    };
     const applyLineWidth = (mw) => {
       document.documentElement.style.setProperty('--editor-max-w', mw);
       localStorage.setItem('obs_editor_max_w', mw);
     };
+
+    const ACCENT_PRESETS = {
+      teal: { dark: '#2dd4bf', strong: '#0d9488', light: '#0f766e' },
+      violet: { dark: '#a78bfa', strong: '#7c3aed', light: '#6d28d9' },
+      blue: { dark: '#60a5fa', strong: '#2563eb', light: '#1d4ed8' },
+      indigo: { dark: '#818cf8', strong: '#4f46e5', light: '#4338ca' },
+      rose: { dark: '#fb7185', strong: '#e11d48', light: '#be123c' },
+      amber: { dark: '#fbbf24', strong: '#d97706', light: '#b45309' },
+      emerald: { dark: '#34d399', strong: '#059669', light: '#047857' }
+    };
+    const hexToRgb = (hex) => {
+      const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+      if (!m) return null;
+      const n = parseInt(m[1], 16);
+      return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    };
+    const mixRgb = (rgb, target, t) => rgb.map((c, i) => Math.round(c + (target[i] - c) * t));
+    const rgbToHex = (rgb) => `#${rgb.map((v) => Math.max(0, Math.min(255, v)).toString(16).padStart(2, '0')).join('')}`;
+    const applyAccent = (accentVal, themeOverride) => {
+      const theme = themeOverride || document.documentElement.getAttribute('data-theme') || 'dark';
+      const isLight = theme === 'light';
+      const preset = ACCENT_PRESETS[accentVal];
+      let accentHex, strongHex;
+      if (preset) {
+        accentHex = isLight ? preset.light : preset.dark;
+        strongHex = preset.strong;
+      } else if (hexToRgb(accentVal)) {
+        const rgb = hexToRgb(accentVal);
+        strongHex = rgbToHex(rgb);
+        accentHex = isLight ? rgbToHex(mixRgb(rgb, [0, 0, 0], 0.22)) : rgbToHex(mixRgb(rgb, [255, 255, 255], 0.28));
+      } else {
+        accentVal = 'teal';
+        accentHex = isLight ? ACCENT_PRESETS.teal.light : ACCENT_PRESETS.teal.dark;
+        strongHex = ACCENT_PRESETS.teal.strong;
+      }
+      const [ar, ag, ab] = hexToRgb(accentHex);
+      const [sr, sg, sb] = hexToRgb(strongHex);
+      const rootStyle = document.documentElement.style;
+      rootStyle.setProperty('--accent', accentHex);
+      rootStyle.setProperty('--accent-strong', strongHex);
+      rootStyle.setProperty('--accent-soft', `rgba(${isLight ? `${sr},${sg},${sb}` : `${ar},${ag},${ab}`}, ${isLight ? 0.11 : 0.16})`);
+      rootStyle.setProperty('--accent-chip-bg', `rgba(${sr},${sg},${sb}, ${isLight ? 0.11 : 0.2})`);
+      rootStyle.setProperty('--accent-chip-border', `rgba(${ar},${ag},${ab}, ${isLight ? 0.28 : 0.34})`);
+      rootStyle.setProperty('--accent-chip-text', isLight ? accentHex : rgbToHex(mixRgb([ar, ag, ab], [255, 255, 255], 0.72)));
+      rootStyle.setProperty('--accent-glow', `rgba(${sr},${sg},${sb}, ${isLight ? 0.26 : 0.36})`);
+      localStorage.setItem('obs_accent', accentVal);
+      document.querySelectorAll('#set-accent-swatches .accent-swatch').forEach((b) => {
+        b.classList.toggle('active', b.dataset.accentPreset === accentVal);
+      });
+      const customInp = document.getElementById('set-accent-custom');
+      if (customInp) customInp.value = strongHex;
+    };
+
     const savedFs = localStorage.getItem('obs_editor_font_size');
+    const savedFam = localStorage.getItem('obs_editor_font_family') || 'sans';
     const savedLw = localStorage.getItem('obs_editor_max_w');
+    const savedAccent = localStorage.getItem('obs_accent') || 'teal';
     const savedSpell = localStorage.getItem('obs_spellcheck') !== '0';
     if (savedFs) {
       applyFontSize(savedFs);
       const fsSel = document.getElementById('set-font-size');
       if (fsSel) fsSel.value = savedFs;
     }
+    applyFontFamily(savedFam);
+    const famSel = document.getElementById('set-font-family');
+    if (famSel) famSel.value = savedFam;
     if (savedLw) {
       applyLineWidth(savedLw);
       const lwSel = document.getElementById('set-line-width');
       if (lwSel) lwSel.value = savedLw;
     }
+    applyAccent(savedAccent);
+
     const spellCb = document.getElementById('set-spellcheck');
     if (spellCb) spellCb.checked = savedSpell;
     const applySpellcheck = (on) => {
@@ -1665,10 +1735,66 @@ window.ObsApp = (() => {
       const next = e.target.value;
       document.documentElement.setAttribute('data-theme', next);
       localStorage.setItem('obs_theme', next);
+      applyAccent(localStorage.getItem('obs_accent') || 'teal', next);
       applyThemeIcon(next);
     });
+    document.getElementById('set-accent-swatches')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('.accent-swatch[data-accent-preset]');
+      if (btn) applyAccent(btn.dataset.accentPreset);
+    });
+    document.getElementById('set-accent-custom')?.addEventListener('input', (e) => {
+      applyAccent(e.target.value);
+    });
     document.getElementById('set-font-size')?.addEventListener('change', (e) => applyFontSize(e.target.value));
+    document.getElementById('set-font-family')?.addEventListener('change', (e) => applyFontFamily(e.target.value));
     document.getElementById('set-line-width')?.addEventListener('change', (e) => applyLineWidth(e.target.value));
+
+    // Mobile edge-swipe gestures for opening/closing left & right drawers
+    let swipeStart = null;
+    document.addEventListener('touchstart', (e) => {
+      if (window.innerWidth > 860 || e.touches.length !== 1) { swipeStart = null; return; }
+      const t = e.touches[0];
+      const settingsOpen = !document.getElementById('view-sync')?.classList.contains('hidden');
+      const modalOpen = Boolean(document.querySelector('.modal:not(.hidden)'));
+      if (settingsOpen || modalOpen) { swipeStart = null; return; }
+      if (document.body.dataset.view === 'canvas') { swipeStart = null; return; }
+      const target = e.target;
+      const inScrollX = target.closest?.('.tabs-bar, .cv-style-bar, .cv-toolbar, .mobile-kb-bar, pre, table, input, textarea, select, [contenteditable="true"]');
+      const leftOpen = document.getElementById('vault-sidebar')?.classList.contains('open');
+      const rightOpen = document.getElementById('inspector-panel')?.classList.contains('mobile-show');
+      if (!leftOpen && !rightOpen && inScrollX) { swipeStart = null; return; }
+      swipeStart = {
+        x: t.clientX,
+        y: t.clientY,
+        w: window.innerWidth,
+        leftOpen,
+        rightOpen,
+        time: Date.now()
+      };
+    }, { passive: true });
+    document.addEventListener('touchend', (e) => {
+      if (!swipeStart || e.changedTouches.length !== 1) return;
+      const s = swipeStart;
+      swipeStart = null;
+      if (Date.now() - s.time > 450) return;
+      const t = e.changedTouches[0];
+      const dx = t.clientX - s.x;
+      const dy = t.clientY - s.y;
+      if (Math.abs(dy) > 48 || Math.abs(dx) < 58 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
+      if (s.leftOpen && dx < -58) {
+        closeMobileSidebar();
+      } else if (s.rightOpen && dx > 58) {
+        closeMobileSidebar();
+      } else if (!s.leftOpen && !s.rightOpen) {
+        if (s.x <= 28 && dx > 60) {
+          openMobileSidebar();
+        } else if (s.x >= s.w - 28 && dx < -60 && document.body.dataset.view === 'notes') {
+          closeMobileOverlays();
+          document.getElementById('inspector-panel')?.classList.add('mobile-show');
+          document.getElementById('sidebar-backdrop')?.classList.remove('hidden');
+        }
+      }
+    }, { passive: true });
     document.getElementById('set-zen-toggle')?.addEventListener('change', (e) => {
       document.body.classList.toggle('zen-mode', e.target.checked);
       document.getElementById('btn-zen-mode')?.classList.toggle('active', e.target.checked);

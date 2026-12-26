@@ -1,6 +1,7 @@
 window.ObsUpdater = (() => {
-  const APP_VERSION = '2.10.0';
+  const APP_VERSION = '2.11.0';
   const REPO = 'dffdgdg/tempo';
+  const PAGES_MANIFEST_URL = 'https://dffdgdg.github.io/tempo/version.json';
   const AUTO_KEY = 'obs_auto_check_updates';
   const LAST_CHECK_KEY = 'obs_last_update_check';
   const DISMISSED_KEY = 'obs_dismissed_update_tag';
@@ -197,32 +198,54 @@ window.ObsUpdater = (() => {
     );
   }
 
+  async function fetchManifestRelease(kind) {
+    const resp = await fetch(`${PAGES_MANIFEST_URL}?t=${Date.now()}`, { cache: 'no-store' });
+    if (!resp.ok) throw new Error(`Manifest HTTP ${resp.status}`);
+    const data = await resp.json();
+    const version = String(data.version || data.tag || '').replace(/^v/i, '').trim();
+    if (!version) return null;
+    const assets = data.assets || {};
+    const url =
+      kind === 'desktop'
+        ? assets.windowsExe || assets.windowsMsi || data.releaseUrl
+        : assets.android || data.releaseUrl;
+    if (!url) return null;
+    return {
+      tag: data.tag || `v${version}`,
+      version,
+      url
+    };
+  }
+
   async function findLatestGitHubRelease(kind) {
-    const resp = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=15`, {
+    // Primary: GitHub Pages CDN manifest (no 60 req/hr API rate limits / HTTP 403 on mobile networks)
+    try {
+      const fromManifest = await fetchManifestRelease(kind);
+      if (fromManifest) return fromManifest;
+    } catch {}
+
+    // Fallback: single lightweight GitHub REST API call
+    const resp = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
       headers: { Accept: 'application/vnd.github+json' },
       cache: 'no-store'
     });
+    if (resp.status === 403) {
+      throw new Error('HTTP 403: превышен лимит запросов GitHub API (повторите позже или откройте страницу релизов)');
+    }
     if (!resp.ok) throw new Error(`GitHub API: ${resp.status}`);
-    const releases = await resp.json();
-    const assetMatch = (r) => {
-      const assets = r.assets || [];
-      if (kind === 'desktop') {
-        const exe = assets.find((a) => String(a.name).endsWith('.exe'));
-        const msi = assets.find((a) => String(a.name).endsWith('.msi'));
-        return exe?.browser_download_url || msi?.browser_download_url || null;
-      }
-      const apk = assets.find((a) => String(a.name).endsWith('.apk'));
-      return apk?.browser_download_url || null;
-    };
-    const matching = (releases || [])
-      .filter((r) => !r.draft && !r.prerelease && assetMatch(r))
-      .sort((a, b) => compareSemver(b.tag_name, a.tag_name));
-    const best = matching[0];
-    if (!best) return null;
+    const best = await resp.json();
+    if (!best || best.draft || best.prerelease) return null;
+    const assets = best.assets || [];
+    const assetUrl =
+      kind === 'desktop'
+        ? assets.find((a) => String(a.name).endsWith('.exe'))?.browser_download_url ||
+          assets.find((a) => String(a.name).endsWith('.msi'))?.browser_download_url
+        : assets.find((a) => String(a.name).endsWith('.apk'))?.browser_download_url;
+    if (!assetUrl) return null;
     return {
       tag: best.tag_name,
       version: String(best.tag_name).replace(/^v/i, '').replace(/-(desktop|android)$/i, ''),
-      url: assetMatch(best) || best.html_url
+      url: assetUrl
     };
   }
 
@@ -294,8 +317,16 @@ window.ObsUpdater = (() => {
       setStatus(`Установлена последняя версия (v${curVer})`);
       if (manual) window.ObsApp?.showToast?.(`У вас последняя версия (v${curVer})`);
     } catch (err) {
-      setStatus(`Не удалось проверить обновления: ${err.message || err}`);
-      if (manual) window.ObsApp?.showToast?.('Не удалось связаться с GitHub');
+      const msg = String(err?.message || err || '');
+      const isRate = msg.includes('403');
+      setStatus(
+        isRate
+          ? 'Лимит запросов GitHub API (403) — попробуйте позже или скачайте сборку со страницы релизов'
+          : `Не удалось проверить обновления: ${msg}`
+      );
+      if (manual) {
+        window.ObsApp?.showToast?.(isRate ? 'Лимит GitHub API (403) — попробуйте позже' : 'Не удалось проверить обновления');
+      }
     }
   }
 

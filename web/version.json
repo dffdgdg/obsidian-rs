@@ -1,0 +1,10 @@
+{
+  "version": "2.11.0",
+  "tag": "v2.11.0",
+  "releaseUrl": "https://github.com/dffdgdg/tempo/releases/tag/v2.11.0",
+  "assets": {
+    "android": "https://github.com/dffdgdg/tempo/releases/download/v2.11.0/tempo-android.apk",
+    "windowsExe": "https://github.com/dffdgdg/tempo/releases/download/v2.11.0/Tempo_2.11.0_x64-setup.exe",
+    "windowsMsi": "https://github.com/dffdgdg/tempo/releases/download/v2.11.0/Tempo_2.11.0_x64_en-US.msi"
+  }
+}

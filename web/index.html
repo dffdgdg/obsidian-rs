@@ -1006,9 +1006,12 @@
               <div class="settings-card" id="upd-card">
                 <div class="setting-row">
                   <div class="setting-info">
-                    <div class="setting-name">Версия <span id="upd-current-version">v2.10.0</span></div>
-                    <div class="setting-desc" id="upd-status-box">Новые сборки проверяются через GitHub Releases</div>
-                    <a href="https://github.com/dffdgdg/tempo/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer" class="setting-link">Список изменений</a>
+                    <div class="setting-name">Версия <span id="upd-current-version">v2.11.0</span></div>
+                    <div class="setting-desc" id="upd-status-box">Новые сборки проверяются через GitHub Pages / Releases</div>
+                    <div class="setting-links">
+                      <a href="https://github.com/dffdgdg/tempo/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer" class="setting-link">Список изменений</a>
+                      <a href="https://github.com/dffdgdg/tempo/releases/latest" target="_blank" rel="noopener noreferrer" class="setting-link">Все релизы</a>
+                    </div>
                   </div>
                   <div class="setting-ctrl">
                     <button type="button" class="btn primary hidden" id="btn-upd-install"><span data-icon="download" data-icon-size="14"></span> Скачать</button>
@@ -1077,6 +1080,35 @@
                   <select class="select-input" id="set-theme-select">
                     <option value="dark">Тёмная</option>
                     <option value="light">Светлая</option>
+                  </select>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-info">
+                    <div class="setting-name">Акцентный цвет</div>
+                    <div class="setting-desc">Цвет кнопок, вкладок, переключателей и активных разделов.</div>
+                  </div>
+                  <div class="setting-ctrl accent-swatches" id="set-accent-swatches" role="radiogroup" aria-label="Акцентный цвет">
+                    <button type="button" class="accent-swatch active" data-accent-preset="teal" style="--sw:#0d9488" title="Бирюзовый" aria-label="Бирюзовый"></button>
+                    <button type="button" class="accent-swatch" data-accent-preset="violet" style="--sw:#7c3aed" title="Фиолетовый" aria-label="Фиолетовый"></button>
+                    <button type="button" class="accent-swatch" data-accent-preset="blue" style="--sw:#2563eb" title="Синий" aria-label="Синий"></button>
+                    <button type="button" class="accent-swatch" data-accent-preset="indigo" style="--sw:#4f46e5" title="Индиго" aria-label="Индиго"></button>
+                    <button type="button" class="accent-swatch" data-accent-preset="rose" style="--sw:#e11d48" title="Розовый" aria-label="Розовый"></button>
+                    <button type="button" class="accent-swatch" data-accent-preset="amber" style="--sw:#d97706" title="Янтарный" aria-label="Янтарный"></button>
+                    <button type="button" class="accent-swatch" data-accent-preset="emerald" style="--sw:#059669" title="Изумрудный" aria-label="Изумрудный"></button>
+                    <label class="accent-custom-wrap" title="Свой цвет">
+                      <input type="color" id="set-accent-custom" value="#0d9488" aria-label="Свой акцентный цвет" />
+                    </label>
+                  </div>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-info">
+                    <div class="setting-name">Шрифт заметок</div>
+                    <div class="setting-desc">Семейство шрифта в редакторе и режиме чтения.</div>
+                  </div>
+                  <select class="select-input" id="set-font-family">
+                    <option value="sans" selected>Без засечек (Sans)</option>
+                    <option value="serif">С засечками (Serif)</option>
+                    <option value="mono">Моноширинный (Mono)</option>
                   </select>
                 </div>
                 <div class="setting-row">
