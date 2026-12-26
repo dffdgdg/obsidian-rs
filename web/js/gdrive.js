@@ -108,6 +108,12 @@ window.ObsGDrive = (() => {
 
     const err = params.get('error');
     if (err) {
+      if (
+        state === 'obsidian_gd_auth_silent' &&
+        (err === 'interaction_required' || err === 'login_required' || err === 'consent_required')
+      ) {
+        return { handled: true, needsInteractiveSignIn: true };
+      }
       return { handled: true, error: err };
     }
 
@@ -121,7 +127,7 @@ window.ObsGDrive = (() => {
     return { handled: false };
   }
 
-  function signIn(forceAccountPicker = false) {
+  function signIn(forceAccountPicker = false, silent = false) {
     const cfg = loadConfig();
     if (!cfg.clientId) {
       window.ObsApp?.showToast('Сначала укажите Google OAuth Client ID в настройках Google Диска');
@@ -134,11 +140,25 @@ window.ObsGDrive = (() => {
     authUrl.searchParams.set('response_type', 'token');
     authUrl.searchParams.set('scope', SCOPE);
     authUrl.searchParams.set('include_granted_scopes', 'true');
-    authUrl.searchParams.set('state', 'obsidian_gd_auth');
-    if (forceAccountPicker) {
+    authUrl.searchParams.set('state', silent ? 'obsidian_gd_auth_silent' : 'obsidian_gd_auth');
+    if (silent) {
+      authUrl.searchParams.set('prompt', 'none');
+      const hint = getUserLabel();
+      if (hint && hint.includes('@')) authUrl.searchParams.set('login_hint', hint);
+    } else if (forceAccountPicker) {
       authUrl.searchParams.set('prompt', 'select_account');
     }
     window.location.href = authUrl.toString();
+  }
+
+  function refreshSessionSilent() {
+    signIn(false, true);
+  }
+
+  function getMinutesRemaining() {
+    const exp = Number(localStorage.getItem(LS_TOKEN_EXP) || 0);
+    if (!exp || Date.now() >= exp) return 0;
+    return Math.max(1, Math.round((exp - Date.now()) / 60000));
   }
 
   function signOut() {
@@ -685,8 +705,10 @@ window.ObsGDrive = (() => {
     if (autoCb) autoCb.checked = cfg.autoSync;
 
     const authed = isAuthorized();
+    const btnRefresh = document.getElementById('btn-gd-refresh');
     btnIn?.classList.toggle('hidden', authed);
     btnOut?.classList.toggle('hidden', !authed);
+    btnRefresh?.classList.toggle('hidden', !cfg.clientId || (!authed && !getUserLabel()));
     if (btnSync) btnSync.disabled = !authed;
 
     if (stBox) {
@@ -694,8 +716,10 @@ window.ObsGDrive = (() => {
         stBox.innerHTML = '<span class="muted">Укажите Google OAuth Client ID ниже, чтобы подключить Google Диск.</span>';
       } else if (authed) {
         const last = getLastSync();
-        const lastStr = last ? ` • Последняя синхр.: ${new Date(last).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}` : '';
-        stBox.innerHTML = `<span class="status-badge free"><span class="status-dot"></span> Подключён: ${window.ObsMarkdown?.escHtml(getUserLabel() || 'Google Диск')}</span><span class="muted">${lastStr}</span>`;
+        const minsLeft = getMinutesRemaining();
+        const lastStr = last ? ` • Синхр.: ${new Date(last).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}` : '';
+        const expStr = minsLeft ? ` • сессия ~${minsLeft} мин` : '';
+        stBox.innerHTML = `<span class="status-badge free"><span class="status-dot"></span> Подключён: ${window.ObsMarkdown?.escHtml(getUserLabel() || 'Google Диск')}</span><span class="muted">${lastStr}${expStr}</span>`;
       } else {
         stBox.innerHTML = '<span class="status-badge tentative">Требуется вход в Google Диск</span>';
       }
@@ -722,8 +746,41 @@ window.ObsGDrive = (() => {
       signIn(false);
     });
 
+    document.getElementById('btn-gd-refresh')?.addEventListener('click', () => {
+      saveConfig(
+        document.getElementById('gd-client-id')?.value,
+        document.getElementById('gd-folder')?.value,
+        document.getElementById('gd-autosync')?.checked
+      );
+      refreshSessionSilent();
+    });
     document.getElementById('btn-gd-signout')?.addEventListener('click', signOut);
     document.getElementById('btn-gd-sync')?.addEventListener('click', () => syncNow({ quiet: false }));
+    document.getElementById('btn-gd-qr-setup')?.addEventListener('click', () => {
+      saveConfig(
+        document.getElementById('gd-client-id')?.value,
+        document.getElementById('gd-folder')?.value,
+        document.getElementById('gd-autosync')?.checked
+      );
+      const qrBox = document.getElementById('gd-setup-qr-box');
+      if (!qrBox) return;
+      const url = buildSetupShareUrl();
+      if (!url) {
+        window.ObsApp?.showToast('Сначала укажите Google OAuth Client ID');
+        return;
+      }
+      if (!qrBox.classList.contains('hidden')) {
+        qrBox.classList.add('hidden');
+        return;
+      }
+      const svg = window.ObsQR?.toSvg?.(url, { pixelSize: 196, margin: 4 });
+      if (!svg) {
+        window.ObsApp?.showToast('Ссылка слишком длинная для QR — используйте кнопку копирования');
+        return;
+      }
+      qrBox.innerHTML = `${svg}<div class="muted" style="font-size:11px;margin-top:6px;text-align:center;">Отсканируйте на телефоне — перенесёт только Client ID и папку (без токенов)</div>`;
+      qrBox.classList.remove('hidden');
+    });
     document.getElementById('btn-gd-copy-setup')?.addEventListener('click', async () => {
       saveConfig(
         document.getElementById('gd-client-id')?.value,
@@ -752,6 +809,8 @@ window.ObsGDrive = (() => {
     isAuthorized,
     getUserLabel,
     signIn,
+    refreshSessionSilent,
+    getMinutesRemaining,
     signOut,
     syncNow,
     scheduleAutoSync,

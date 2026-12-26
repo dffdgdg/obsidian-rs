@@ -23,6 +23,8 @@ window.ObsBlocks = (() => {
     { id: 'table', icon: 'table', label: 'Таблица', desc: 'Интерактивная сетка', kw: 'table таблица' },
     { id: 'columns', icon: 'columns', label: '2 колонки', desc: 'Две колонки текста рядом', kw: 'columns split колонки' },
     { id: 'divider', icon: 'minus', label: 'Разделитель', desc: 'Горизонтальная линия', kw: 'divider hr линия' },
+    { id: 'diagram', icon: 'network', label: 'Диаграмма (Mermaid)', desc: 'Блок-схема, pie или sequence', kw: 'mermaid diagram chart схема диаграмма' },
+    { id: 'math', icon: 'hash', label: 'Формула (LaTeX)', desc: 'Математическая формула оффлайн', kw: 'math latex formula формула' },
     { id: 'wikilink', icon: 'link2', label: 'Ссылка на заметку [[ ]]', desc: 'Связать с другой заметкой', kw: 'link wikilink ссылка' },
     { id: 'transclude', icon: 'fileText', label: 'Встроить заметку ![[ ]]', desc: 'Показать содержимое заметки внутри', kw: 'embed transclude встроить превью' },
     { id: 'today', icon: 'calendar', label: 'Сегодняшняя дата', desc: 'Вставить YYYY-MM-DD', kw: 'date today дата сегодня' }
@@ -457,6 +459,15 @@ window.ObsBlocks = (() => {
           spans.push(`<code>${c}</code>`);
           return `\u0000C${i}\u0000`;
         });
+        const mathSpans = [];
+        if (window.ObsRich?.renderMath) {
+          out = out.replace(/\$([^\s$][^$\n]*?[^\s$]|[^\s$\d])\$/g, (_, expr) => {
+            const i = mathSpans.length;
+            const raw = expr.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+            mathSpans.push(window.ObsRich.renderMath(raw, false));
+            return `\u0000M${i}\u0000`;
+          });
+        }
         out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
         out = out.replace(/\[\[([^\[\]\n]+?)\]\]/g, (_, inner) => {
           const [tFull, alias] = inner.split('|');
@@ -471,6 +482,7 @@ window.ObsBlocks = (() => {
         out = out.replace(/(^|[\s(>])#([A-Za-zА-Яа-яЁё0-9_][A-Za-zА-Яа-яЁё0-9_/\-]*)/g, (m, p, tag) =>
           /^\d+$/.test(tag) ? m : `${p}<a href="#" class="inline-tag" data-tag="${tag}">#${tag}</a>`
         );
+        out = out.replace(/\u0000M(\d+)\u0000/g, (_, idx) => mathSpans[Number(idx)] || '');
         out = out.replace(/\u0000C(\d+)\u0000/g, (_, idx) => spans[Number(idx)] || '');
         return out || '&nbsp;';
       })
@@ -585,13 +597,22 @@ window.ObsBlocks = (() => {
               </div>`;
           }
         } else if (b.type === 'code') {
+          const langLow = (b.lang || '').trim().toLowerCase();
+          let richPreview = '';
+          if (langLow === 'mermaid' && window.ObsRich?.renderMermaid) {
+            richPreview = `<div class="blk-rich-preview">${window.ObsRich.renderMermaid(b.text || '')}</div>`;
+          } else if ((langLow === 'math' || langLow === 'latex') && window.ObsRich?.renderMath) {
+            richPreview = `<div class="blk-rich-preview">${window.ObsRich.renderMath(b.text || '', true)}</div>`;
+          }
+          const showCode = isActive || !richPreview;
           bodyHtml = `
             <div class="blk-code">
               <div class="blk-code-hdr">
-                <input type="text" class="blk-lang-input" data-blk-lang="${b.id}" value="${esc(b.lang)}" placeholder="язык (rust, js, bash...)" />
+                <input type="text" class="blk-lang-input" data-blk-lang="${b.id}" value="${esc(b.lang)}" placeholder="язык (rust, js, mermaid, math...)" />
                 <button type="button" class="btn-ghost small" data-copy-code="${b.id}">${window.ObsIcons.svg('copy', 13)} Копировать</button>
               </div>
-              <textarea class="blk-code-ta" data-blk-ta="${b.id}" spellcheck="false" placeholder="Код...">${esc(b.text)}</textarea>
+              ${richPreview ? `<div class="blk-rich-tap" data-blk-view="${b.id}" title="Нажмите, чтобы редактировать исходник">${richPreview}</div>` : ''}
+              ${showCode ? `<textarea class="blk-code-ta" data-blk-ta="${b.id}" spellcheck="false" placeholder="Код...">${esc(b.text)}</textarea>` : ''}
             </div>`;
         } else if (b.type === 'callout') {
           const kind = b.kind || 'note';
@@ -796,6 +817,20 @@ window.ObsBlocks = (() => {
       focusBlock(b.id, 'end');
       const ta = containerEl?.querySelector(`textarea[data-blk-ta="${b.id}"]`);
       if (ta) checkBlockAutocomplete(b.id, ta);
+      return;
+    }
+
+    if (cmdId === 'diagram' || cmdId === 'math') {
+      b.type = 'code';
+      if (cmdId === 'diagram') {
+        b.lang = 'mermaid';
+        b.text = 'flowchart LR\n  A[Идея] --> B[План]\n  B --> C[Готово]';
+      } else {
+        b.lang = 'math';
+        b.text = 'x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}';
+      }
+      notifyChanged();
+      focusBlock(b.id, 'end');
       return;
     }
 

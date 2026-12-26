@@ -1131,7 +1131,7 @@ window.ObsCalendar = (() => {
           <div class="btn-row">
             <button class="btn small" data-quick-event="${esc(f.id)}">${window.ObsIcons.svg('plus', 13)} Событие / Отгул</button>
             <button class="btn small" data-open-person-note="${esc(f.id)}" title="Открыть заметку о человеке">${window.ObsIcons.svg('fileText', 13)} Заметка</button>
-            <a class="btn small" href="/api/calendar/export-ics/${encodeURIComponent(f.id)}" download="${esc(f.id)}.ics">${window.ObsIcons.svg('download', 13)} .ics</a>
+            <button type="button" class="btn small" data-export-ics="${esc(f.id)}">${window.ObsIcons.svg('download', 13)} .ics</button>
           </div>
         </div>`;
       })
@@ -1843,15 +1843,15 @@ window.ObsCalendar = (() => {
     window.ObsApp.switchView('notes');
   }
 
-  async function copyDaySummaryText() {
-    const dtLabel = parseYmd(selectedDate).toLocaleDateString('ru-RU', {
+  function buildDaySummaryText(targetYmd = selectedDate) {
+    const dtLabel = parseYmd(targetYmd).toLocaleDateString('ru-RU', {
       weekday: 'long',
       day: 'numeric',
       month: 'long'
     });
-    const lines = [`План на ${dtLabel} (${selectedDate}):`];
+    const lines = [`План на ${dtLabel} (${targetYmd}):`];
     const me = getSelfProfile();
-    const mySched = resolveFriendDayLocal(me, selectedDate);
+    const mySched = resolveFriendDayLocal(me, targetYmd);
     const myBlocks = (mySched.intervals || []).filter((iv) => iv.status !== 'free');
     if (myBlocks.length > 0) {
       lines.push('');
@@ -1866,7 +1866,7 @@ window.ObsCalendar = (() => {
       lines.push('');
       lines.push('Друзья:');
       for (const f of friendsList) {
-        const s = resolveFriendDayLocal(f, selectedDate);
+        const s = resolveFriendDayLocal(f, targetYmd);
         const busy = (s.intervals || []).filter((iv) => iv.status !== 'free');
         if (busy.length === 0) {
           lines.push(`- ${f.name}: свободен весь день`);
@@ -1875,7 +1875,7 @@ window.ObsCalendar = (() => {
           lines.push(`- ${f.name}: ${desc}`);
         }
       }
-      const slots = computeFreeSlotsForDay(profiles, selectedDate, '09:00', '23:30', 60);
+      const slots = computeFreeSlotsForDay(profiles, targetYmd, '09:00', '23:30', 60);
       if (slots.length > 0) {
         lines.push('');
         lines.push('Общие свободные окна:');
@@ -1884,13 +1884,184 @@ window.ObsCalendar = (() => {
         }
       }
     }
+    return lines.join('\n');
+  }
 
+  async function copyDaySummaryText() {
     try {
-      await navigator.clipboard.writeText(lines.join('\n'));
+      await navigator.clipboard.writeText(buildDaySummaryText(selectedDate));
       window.ObsApp?.showToast('Сводка дня скопирована в буфер');
     } catch {
       window.ObsApp?.showToast('Не удалось скопировать в буфер');
     }
+  }
+
+  // --- Client-side ICS parser & exporter (for Serverless / Google Drive mode) ---
+  function unfoldIcsLines(raw) {
+    const out = [];
+    for (const line of String(raw || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n')) {
+      if ((line.startsWith(' ') || line.startsWith('\t')) && out.length > 0) {
+        out[out.length - 1] += line.slice(1);
+      } else {
+        out.push(line);
+      }
+    }
+    return out;
+  }
+
+  function parseIcsDtLocal(val) {
+    const v = (val || '').trim();
+    if (/^\d{8}$/.test(v)) {
+      return { allDay: true, ymd: `${v.slice(0, 4)}-${v.slice(4, 6)}-${v.slice(6, 8)}` };
+    }
+    const m = v.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})?(Z?)$/);
+    if (!m) return null;
+    const [, yr, mo, dy, hr, mi, sc = '00', z] = m;
+    if (z === 'Z') {
+      const dt = new Date(Date.UTC(+yr, +mo - 1, +dy, +hr, +mi, +sc));
+      return {
+        allDay: false,
+        dtStr: `${toYmd(dt)}T${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`,
+        ms: dt.getTime()
+      };
+    }
+    const dt = new Date(+yr, +mo - 1, +dy, +hr, +mi, +sc);
+    return { allDay: false, dtStr: `${yr}-${mo}-${dy}T${hr}:${mi}`, ms: dt.getTime() };
+  }
+
+  function parseIcsEventsLocal(icsText, horizonDays = 120, source = 'ics') {
+    const lines = unfoldIcsLines(icsText);
+    const events = [];
+    let cur = null;
+    const unesc = (s) => String(s || '').replace(/\\n/gi, '\n').replace(/\\,/g, ',').replace(/\\;/g, ';').replace(/\\\\/g, '\\');
+    const winStart = addDaysYmd(toYmd(new Date()), -30);
+    const winEnd = addDaysYmd(toYmd(new Date()), horizonDays);
+
+    for (const line of lines) {
+      const t = line.trim();
+      if (t.toUpperCase() === 'BEGIN:VEVENT') { cur = {}; continue; }
+      if (t.toUpperCase() === 'END:VEVENT' && cur) {
+        if (cur.status !== 'CANCELLED' && cur.transp !== 'TRANSPARENT' && cur.dtstart) {
+          const s = parseIcsDtLocal(cur.dtstart);
+          const e = cur.dtend ? parseIcsDtLocal(cur.dtend) : null;
+          if (s) {
+            const st = cur.status === 'TENTATIVE' ? 'tentative' : 'busy';
+            const title = cur.summary || 'Событие (ICS)';
+            const rrule = (cur.rrule || '').toUpperCase();
+            let rec = null;
+            if (rrule) {
+              const parts = Object.fromEntries(rrule.split(';').map((p) => p.split('=')));
+              const freqMap = { DAILY: 'daily', WEEKLY: 'weekly', MONTHLY: 'monthly', YEARLY: 'yearly' };
+              if (freqMap[parts.FREQ]) {
+                const untilRaw = parts.UNTIL ? parts.UNTIL.split('T')[0] : '';
+                const until = /^\d{8}$/.test(untilRaw) ? `${untilRaw.slice(0, 4)}-${untilRaw.slice(4, 6)}-${untilRaw.slice(6, 8)}` : null;
+                rec = { freq: freqMap[parts.FREQ], interval: Math.max(1, Number(parts.INTERVAL || 1)), until };
+              }
+            }
+            if (s.allDay) {
+              const endYmd = e?.allDay && e.ymd > s.ymd ? addDaysYmd(e.ymd, -1) : s.ymd;
+              if (rec || (endYmd >= winStart && s.ymd <= winEnd)) {
+                events.push({
+                  id: `ics-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                  title,
+                  start: s.ymd,
+                  end: endYmd,
+                  all_day: true,
+                  status: st,
+                  source,
+                  ics_uid: cur.uid || null,
+                  notes: cur.description || null,
+                  recurrence: rec
+                });
+              }
+            } else {
+              const endDt = e && !e.allDay && e.ms > s.ms ? e : { ms: s.ms + 3600000 };
+              const eDate = new Date(endDt.ms);
+              const eStr = `${toYmd(eDate)}T${String(eDate.getHours()).padStart(2, '0')}:${String(eDate.getMinutes()).padStart(2, '0')}`;
+              if (rec || (eStr.slice(0, 10) >= winStart && s.dtStr.slice(0, 10) <= winEnd)) {
+                events.push({
+                  id: `ics-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                  title,
+                  start: s.dtStr,
+                  end: eStr,
+                  all_day: false,
+                  status: st,
+                  source,
+                  ics_uid: cur.uid || null,
+                  notes: cur.description || null,
+                  recurrence: rec
+                });
+              }
+            }
+          }
+        }
+        cur = null;
+        continue;
+      }
+      if (!cur) continue;
+      const col = line.indexOf(':');
+      if (col <= 0) continue;
+      const name = line.slice(0, col).split(';')[0].trim().toUpperCase();
+      const val = line.slice(col + 1);
+      if (name === 'UID') cur.uid = val.trim();
+      else if (name === 'SUMMARY') cur.summary = unesc(val.trim());
+      else if (name === 'DESCRIPTION') cur.description = unesc(val.trim());
+      else if (name === 'DTSTART') cur.dtstart = val.trim();
+      else if (name === 'DTEND') cur.dtend = val.trim();
+      else if (name === 'RRULE') cur.rrule = val.trim();
+      else if (name === 'STATUS') cur.status = val.trim().toUpperCase();
+      else if (name === 'TRANSP') cur.transp = val.trim().toUpperCase();
+    }
+    return events;
+  }
+
+  function exportFriendIcsLocal(friend) {
+    const startYmd = addDaysYmd(toYmd(new Date()), -7);
+    const lines = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//Obsidian RS//PWA//RU',
+      `X-WR-CALNAME:${friend.name}`
+    ];
+    for (let i = 0; i < 60; i++) {
+      const ymd = addDaysYmd(startYmd, i);
+      const compact = ymd.replace(/-/g, '');
+      const sched = resolveFriendDayLocal(friend, ymd);
+      sched.intervals.forEach((iv, idx) => {
+        if (iv.status === 'free') return;
+        const sh = String(Math.floor(iv.start_minute / 60)).padStart(2, '0');
+        const sm = String(iv.start_minute % 60).padStart(2, '0');
+        const eYmd = iv.end_minute >= 1440 ? addDaysYmd(ymd, 1).replace(/-/g, '') : compact;
+        const eh = iv.end_minute >= 1440 ? '00' : String(Math.floor(iv.end_minute / 60)).padStart(2, '0');
+        const em = iv.end_minute >= 1440 ? '00' : String(iv.end_minute % 60).padStart(2, '0');
+        lines.push('BEGIN:VEVENT');
+        lines.push(`UID:${friend.id}-${compact}-${idx}@obsidian-rs`);
+        lines.push(`DTSTART:${compact}T${sh}${sm}00`);
+        lines.push(`DTEND:${eYmd}T${eh}${em}00`);
+        lines.push(`SUMMARY:${friend.name} — ${iv.label}`);
+        lines.push('END:VEVENT');
+      });
+    }
+    lines.push('END:VCALENDAR');
+    const blob = new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/calendar;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${friend.id}.ics`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+  }
+
+  async function fetchExternalIcsViaWorkerOrDirect(rawUrl) {
+    const normalized = rawUrl.replace(/^webcal:\/\//i, 'https://');
+    const wf = window.ObsSync?.loadWorkerConfig?.();
+    if (wf?.url) {
+      const qs = `?url=${encodeURIComponent(normalized)}`;
+      const res = await window.ObsSync.workerFetch(`/ics-proxy${qs}`);
+      return typeof res === 'string' ? res : String(res);
+    }
+    const resp = await fetch(normalized);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    return resp.text();
   }
 
   function updateNotifyBtnUi() {
@@ -2144,6 +2315,17 @@ window.ObsCalendar = (() => {
       const pNoteBtn = e.target.closest('[data-open-person-note]');
       if (pNoteBtn) {
         openPersonNote(pNoteBtn.dataset.openPersonNote);
+        return;
+      }
+      const expIcsBtn = e.target.closest('[data-export-ics]');
+      if (expIcsBtn) {
+        const fid = expIcsBtn.dataset.exportIcs;
+        if (window.ObsSync?.isServerlessMode?.()) {
+          const f = profiles.find((x) => x.id === fid);
+          if (f) exportFriendIcsLocal(f);
+        } else {
+          window.open(`/api/calendar/export-ics/${encodeURIComponent(fid)}`, '_blank');
+        }
         return;
       }
       const evBtn = e.target.closest('[data-quick-event]');
@@ -2404,7 +2586,13 @@ window.ObsCalendar = (() => {
     });
     document.getElementById('btn-fr-export-ics')?.addEventListener('click', () => {
       const id = document.getElementById('fr-id').value;
-      if (id) window.open(`/api/calendar/export-ics/${encodeURIComponent(id)}`, '_blank');
+      if (!id) return;
+      if (window.ObsSync?.isServerlessMode?.()) {
+        const f = profiles.find((x) => x.id === id);
+        if (f) exportFriendIcsLocal(f);
+      } else {
+        window.open(`/api/calendar/export-ics/${encodeURIComponent(id)}`, '_blank');
+      }
     });
     document.getElementById('btn-fr-delete')?.addEventListener('click', async () => {
       const id = document.getElementById('fr-id').value;
@@ -2561,14 +2749,47 @@ window.ObsCalendar = (() => {
       tlBoard.addEventListener('pointercancel', (e) => finishTlDrag(e.clientX, true));
     }
 
-    // ICS import & refresh
+    // ICS import & refresh (supports Rust server AND Serverless browser/Worker mode)
     document.getElementById('btn-refresh-ics')?.addEventListener('click', async () => {
       try {
         const res = await window.ObsSync.apiFetch('/api/calendar/refresh-ics', { method: 'POST' });
         await refreshData();
         window.ObsApp?.showToast(`Обновлено подписок: ${res.profiles_updated} (событий: ${res.events_loaded})`);
       } catch (err) {
-        window.ObsApp?.showToast(`Ошибка обновления .ics: ${err.message}`);
+        if (err.isOffline) {
+          let updatedProfiles = 0;
+          let totalEvents = 0;
+          for (const f of profiles) {
+            if (!Array.isArray(f.ics_urls) || f.ics_urls.length === 0) continue;
+            const kept = (f.events || []).filter((e) => !e.source?.startsWith('ics'));
+            const added = [];
+            for (const u of f.ics_urls) {
+              try {
+                const txt = await fetchExternalIcsViaWorkerOrDirect(u);
+                added.push(...parseIcsEventsLocal(txt, 120, 'ics'));
+              } catch {}
+            }
+            if (added.length > 0) {
+              const updated = { ...f, events: [...kept, ...added], updated_at: Date.now() };
+              await window.ObsDB.putFriend(updated);
+              await window.ObsDB.queueFriendOp({ id: updated.id, friend: updated, deleted: false });
+              updatedProfiles++;
+              totalEvents += added.length;
+            }
+          }
+          if (updatedProfiles > 0) {
+            await window.ObsSync.refreshPendingBadge();
+            profiles = await window.ObsDB.getAllFriends();
+            nowStatuses = computeNowLocal();
+            renderAllViews();
+            window.ObsGDrive?.scheduleAutoSync?.();
+            window.ObsApp?.showToast(`Обновлено подписок (облако): ${updatedProfiles} (событий: ${totalEvents})`);
+          } else {
+            window.ObsApp?.showToast('Подписки не обновлены (укажите Cloudflare Worker URL для обхода CORS)');
+          }
+        } else {
+          window.ObsApp?.showToast(`Ошибка обновления .ics: ${err.message}`);
+        }
       }
     });
     document.getElementById('btn-open-ics-import')?.addEventListener('click', () => {
@@ -2602,7 +2823,30 @@ window.ObsCalendar = (() => {
         await refreshData();
         window.ObsApp?.showToast(`Импортировано событий из .ics: ${res.imported}`);
       } catch (err) {
-        window.ObsApp?.showToast(`Ошибка импорта .ics: ${err.message}`);
+        if (err.isOffline) {
+          try {
+            const friend = profiles.find((p) => p.id === friendId) || getSelfProfile();
+            const rawText = icsContent || (icsUrl ? await fetchExternalIcsViaWorkerOrDirect(icsUrl) : '');
+            if (!rawText) throw new Error('Вставьте текст/файл .ics или укажите URL');
+            const parsed = parseIcsEventsLocal(rawText, 120, 'ics');
+            const baseEvents = replace ? (friend.events || []).filter((e) => !e.source?.startsWith('ics')) : (friend.events || []);
+            const nextUrls = icsUrl && !(friend.ics_urls || []).includes(icsUrl) ? [...(friend.ics_urls || []), icsUrl] : (friend.ics_urls || []);
+            const updated = { ...friend, events: [...baseEvents, ...parsed], ics_urls: nextUrls, updated_at: Date.now() };
+            await window.ObsDB.putFriend(updated);
+            await window.ObsDB.queueFriendOp({ id: updated.id, friend: updated, deleted: false });
+            await window.ObsSync.refreshPendingBadge();
+            profiles = await window.ObsDB.getAllFriends();
+            nowStatuses = computeNowLocal();
+            renderAllViews();
+            window.ObsGDrive?.scheduleAutoSync?.();
+            document.getElementById('modal-ics').classList.add('hidden');
+            window.ObsApp?.showToast(`Импортировано локально из .ics: ${parsed.length}`);
+          } catch (localErr) {
+            window.ObsApp?.showToast(`Ошибка .ics: ${localErr.message}`);
+          }
+        } else {
+          window.ObsApp?.showToast(`Ошибка импорта .ics: ${err.message}`);
+        }
       }
     });
 
@@ -2616,5 +2860,5 @@ window.ObsCalendar = (() => {
     }, 60000);
   }
 
-  return { refreshData, bindEvents };
+  return { refreshData, buildDaySummaryText, parseIcsEventsLocal, bindEvents };
 })();

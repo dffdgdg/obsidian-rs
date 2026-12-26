@@ -63,13 +63,16 @@ vault/
 
 ## 4. Клиентская PWA-архитектура (`web/`)
 
-- **`web/sw.js`**: кэширует shell-ресурсы (`obsidian-rs-shell-v10`, относительные `./` пути для корректной работы и в подкаталогах GitHub Pages) по стратегии network-first с откатом в кэш.
+- **`web/sw.js`**: кэширует shell-ресурсы (`obsidian-rs-shell-v11`, относительные `./` пути для корректной работы и в подкаталогах GitHub Pages) по стратегии network-first с откатом в кэш.
+- **`web/js/qr.js`**: автономный генератор SVG QR-кодов (ISO/IEC 18004, Byte-mode, ECC-L, версии 1–15) для переноса `#setup=...` на телефон без CDN.
+- **`web/js/rich.js`**: автономный рендерер формул LaTeX-lite (`$...$`, `$$...$$`) и SVG-диаграмм Mermaid-lite (`flowchart`/`graph`, `pie`, `sequenceDiagram`) без внешних зависимостей.
 - **`web/js/db.js`**: обёртка над `IndexedDB` (`obsidian_rs_db` v3) со stores: `notes`, `friends`, `pendingNotes`, `pendingFriends`, `pendingAttachments`, `mediaCache`, `kvMeta`.
-- **`web/js/gdrive.js`**: интеграция Google Drive API v3 (OAuth 2.0 `drive.file`, корень `ObsidianRS`, delta-синк заметок/друзей/вложений и аудио `assets/*` до 10 МБ по `md5Checksum`, кэш в `mediaCache`, конфликт-копии и ссылка переноса настроек `#setup=...` без токенов).
+- **`web/js/gdrive.js`**: интеграция Google Drive API v3 (OAuth 2.0 `drive.file`, корень `ObsidianRS`, delta-синк заметок/друзей/вложений и аудио `assets/*` до 10 МБ по `md5Checksum`, кэш в `mediaCache`, конфликт-копии, ссылка и QR-код `#setup=...` без токенов, таймер сессии и `prompt=none` refresh).
 - **`web/js/sync.js`**:
-  - `detectBackendMode()` автоматически переводит приложение в **Serverless-режим**, если `/api/health` недоступен (хостинг статики без ПК-сервера): локальная корзина, переименование со ссылками и календарь работают чисто в браузере + через Google Диск / GitHub.
+  - `detectBackendMode()` автоматически переводит приложение в **Serverless-режим**, если `/api/health` недоступен (хостинг статики без ПК-сервера): локальная корзина, переименование со ссылками, клиентский `.ics`-парсер и календарь работают чисто в браузере + через Google Диск / GitHub.
   - **GitHub Sync 2.0**: атомарный Push через Git Trees API (`POST /git/blobs`, `POST /git/trees` с `base_tree`, `POST /git/commits`, `PATCH /git/refs/heads/...`) с безопасными удалениями; Pull подтягивает медиа `assets/*` в `mediaCache`.
   - При работе с ПК-сервером сначала выгружает `pendingAttachments` в `/api/attachments`, затем синхронизирует `pendingNotes`/`pendingFriends` через `POST /api/sync`.
+  - Хранит настройки опционального Cloudflare Worker (`obs_worker_url`, `obs_worker_key`) для `.ics`-прокси, публикации гостевого снимка `/calendar/snapshot` и Telegram-дайджеста.
 - **`web/js/editor.js` + `web/js/blocks.js` + `web/js/markdown.js`**: двусторонняя конвертация между Markdown (`.md`) и Notion-подобными блоками (`:::columns`, вложенный Markdown и чеклисты внутри `<details>`-спойлеров, таблицы, Callout, трансклюзия `![[Заметка]]`), запись голосовых заметок (`MediaRecorder`) и рендеринг `<audio controls>`.
 - **`cloudflare-worker/`**: опциональный шаблон Cloudflare Worker (CORS-прокси `.ics`, read-only снимок календаря, Cron-дайджест Telegram), не требуемый для базовой работы приложения.
 

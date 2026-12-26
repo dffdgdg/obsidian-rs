@@ -622,6 +622,36 @@ window.ObsSync = (() => {
     if (rEl) rEl.value = gh.repo;
     if (bEl) bEl.value = gh.branch;
     if (tEl) tEl.value = gh.token;
+
+    const wf = loadWorkerConfig();
+    const wfUrl = document.getElementById('wf-url');
+    const wfKey = document.getElementById('wf-key');
+    if (wfUrl) wfUrl.value = wf.url;
+    if (wfKey) wfKey.value = wf.key;
+  }
+
+  // --- Optional Cloudflare Worker Companion Config ---
+  function loadWorkerConfig() {
+    return {
+      url: (localStorage.getItem('obs_worker_url') || '').replace(/\/+$/, ''),
+      key: localStorage.getItem('obs_worker_key') || ''
+    };
+  }
+
+  function saveWorkerConfig(url, key) {
+    localStorage.setItem('obs_worker_url', (url || '').trim().replace(/\/+$/, ''));
+    localStorage.setItem('obs_worker_key', (key || '').trim());
+  }
+
+  async function workerFetch(path, options = {}) {
+    const cfg = loadWorkerConfig();
+    if (!cfg.url) throw new Error('Укажите URL Cloudflare Worker');
+    const headers = { ...(options.headers || {}) };
+    if (cfg.key) headers.Authorization = `Bearer ${cfg.key}`;
+    const resp = await fetch(`${cfg.url}${path}`, { ...options, headers });
+    const txt = await resp.text();
+    if (!resp.ok) throw new Error(`Worker HTTP ${resp.status}: ${txt.slice(0, 140)}`);
+    try { return JSON.parse(txt); } catch { return txt; }
   }
 
   async function refreshGitStatus() {
@@ -777,6 +807,85 @@ window.ObsSync = (() => {
     document.getElementById('btn-gh-pull')?.addEventListener('click', pullFromGitHub);
     document.getElementById('btn-gh-push')?.addEventListener('click', pushToGitHub);
 
+    document.getElementById('btn-wf-save')?.addEventListener('click', () => {
+      saveWorkerConfig(
+        document.getElementById('wf-url')?.value,
+        document.getElementById('wf-key')?.value
+      );
+      window.ObsApp?.showToast('Настройки Cloudflare Worker сохранены');
+    });
+    document.getElementById('btn-wf-test')?.addEventListener('click', async () => {
+      saveWorkerConfig(
+        document.getElementById('wf-url')?.value,
+        document.getElementById('wf-key')?.value
+      );
+      const logEl = document.getElementById('wf-log-box');
+      try {
+        const res = await workerFetch('/health');
+        if (logEl) {
+          logEl.textContent = `Worker доступен: ${JSON.stringify(res)}`;
+          logEl.classList.remove('hidden');
+        }
+        window.ObsApp?.showToast('Cloudflare Worker отвечает');
+      } catch (err) {
+        if (logEl) {
+          logEl.textContent = `Ошибка: ${err.message}`;
+          logEl.classList.remove('hidden');
+        }
+      }
+    });
+    document.getElementById('btn-wf-push-guest')?.addEventListener('click', async () => {
+      saveWorkerConfig(
+        document.getElementById('wf-url')?.value,
+        document.getElementById('wf-key')?.value
+      );
+      const logEl = document.getElementById('wf-log-box');
+      try {
+        const friends = await window.ObsDB.getAllFriends();
+        const digestText = window.ObsCalendar?.buildDaySummaryText?.() || '';
+        const res = await workerFetch('/calendar/snapshot', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ friends, digest_text: digestText })
+        });
+        if (logEl) {
+          logEl.textContent = `Снимок опубликован (${res.count} профилей). Гостевой URL: ${loadWorkerConfig().url}/calendar/guest`;
+          logEl.classList.remove('hidden');
+        }
+        window.ObsApp?.showToast('Гостевой календарь опубликован в Worker');
+      } catch (err) {
+        if (logEl) {
+          logEl.textContent = `Ошибка публикации: ${err.message}`;
+          logEl.classList.remove('hidden');
+        }
+      }
+    });
+    document.getElementById('btn-wf-send-digest')?.addEventListener('click', async () => {
+      saveWorkerConfig(
+        document.getElementById('wf-url')?.value,
+        document.getElementById('wf-key')?.value
+      );
+      const logEl = document.getElementById('wf-log-box');
+      try {
+        const digestText = window.ObsCalendar?.buildDaySummaryText?.() || 'Obsidian RS: проверка Telegram-дайджеста.';
+        const res = await workerFetch('/telegram/digest', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: digestText })
+        });
+        if (logEl) {
+          logEl.textContent = `Telegram-дайджест: ${JSON.stringify(res)}`;
+          logEl.classList.remove('hidden');
+        }
+        window.ObsApp?.showToast('Дайджест отправлен в Telegram');
+      } catch (err) {
+        if (logEl) {
+          logEl.textContent = `Ошибка Telegram: ${err.message}`;
+          logEl.classList.remove('hidden');
+        }
+      }
+    });
+
     document.getElementById('btn-export-bundle')?.addEventListener('click', async () => {
       const notes = await window.ObsDB.getAllNotes();
       const friends = await window.ObsDB.getAllFriends();
@@ -827,6 +936,8 @@ window.ObsSync = (() => {
     isOnline: () => online,
     isServerlessMode: () => serverlessMode,
     detectBackendMode,
+    loadWorkerConfig,
+    workerFetch,
     refreshConnectionPill,
     setOnlineState,
     refreshPendingBadge,

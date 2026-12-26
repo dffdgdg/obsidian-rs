@@ -185,6 +185,12 @@
               </button>
               <span id="voice-rec-timer" class="voice-rec-timer hidden">0:00</span>
               <input id="image-upload-input" type="file" accept="image/*" class="hidden" />
+              <button class="icon-btn" id="btn-export-note-md" title="Скачать заметку (.md)">
+                <span data-icon="download" data-icon-size="16"></span>
+              </button>
+              <button class="icon-btn" id="btn-print-note" title="Печать / PDF">
+                <span data-icon="printer" data-icon-size="16"></span>
+              </button>
               <button class="icon-btn danger" id="btn-delete-note" title="Удалить заметку">
                 <span data-icon="trash" data-icon-size="16"></span>
               </button>
@@ -553,10 +559,13 @@
             <div class="btn-row">
               <button class="btn" id="btn-gd-save">Сохранить</button>
               <button class="btn primary" id="btn-gd-signin"><span data-icon="cloud" data-icon-size="14"></span> Войти через Google Диск</button>
+              <button class="btn hidden" id="btn-gd-refresh" title="Тихо обновить токен без выбора аккаунта"><span data-icon="refresh" data-icon-size="14"></span> Обновить вход</button>
               <button class="btn danger hidden" id="btn-gd-signout">Выйти</button>
               <button class="btn primary" id="btn-gd-sync"><span data-icon="refresh" data-icon-size="14"></span> Синхронизировать с Диском</button>
               <button class="btn" id="btn-gd-copy-setup" title="Скопировать ссылку переноса Client ID и имени папки на телефон (без токенов)"><span data-icon="share2" data-icon-size="14"></span> Ссылка для телефона</button>
+              <button class="btn" id="btn-gd-qr-setup" title="Показать QR-код для переноса настроек на телефон"><span data-icon="qrCode" data-icon-size="14"></span> QR</button>
             </div>
+            <div id="gd-setup-qr-box" class="qr-box hidden" style="margin-top:10px;"></div>
             <details class="md-toggle" style="margin-top:10px;">
               <summary>Как за 3 минуты получить бесплатный Client ID?</summary>
               <div class="md-toggle-body" style="font-size:12px;line-height:1.55;">
@@ -657,6 +666,28 @@
               <button class="btn primary" id="btn-gh-push"><span data-icon="upload" data-icon-size="14"></span> Отправить</button>
             </div>
             <div id="gh-log-box" class="log-box hidden"></div>
+          </div>
+
+          <div class="card" id="wf-card">
+            <h3 class="card-h3-ico"><span data-icon="globe" data-icon-size="16"></span> Cloudflare Worker (опционально)</h3>
+            <p class="muted">Нужен только в облачном режиме, если хотите проксировать внешние <code>.ics</code> без CORS, публиковать read-only календарь друзьям или получать утренний дайджест в Telegram. Шаблон лежит в <code>cloudflare-worker/</code>.</p>
+            <div class="form-row">
+              <div class="form-group" style="flex:2;">
+                <label>URL Worker'а</label>
+                <input type="url" id="wf-url" placeholder="https://obsidian-rs-worker.yourname.workers.dev" />
+              </div>
+              <div class="form-group">
+                <label>ACCESS_KEY (опц.)</label>
+                <input type="password" id="wf-key" placeholder="Секретный ключ" />
+              </div>
+            </div>
+            <div class="btn-row">
+              <button class="btn" id="btn-wf-save">Сохранить</button>
+              <button class="btn" id="btn-wf-test">Проверить</button>
+              <button class="btn primary" id="btn-wf-push-guest">Опубликовать гостевой календарь</button>
+              <button class="btn" id="btn-wf-send-digest">Тест Telegram-дайджеста</button>
+            </div>
+            <div id="wf-log-box" class="log-box hidden"></div>
           </div>
 
           <div class="card">
@@ -1025,6 +1056,8 @@
   <div id="toast-container" class="toast-container"></div>
 
   <script src="./js/icons.js"></script>
+  <script src="./js/qr.js"></script>
+  <script src="./js/rich.js"></script>
   <script src="./js/db.js"></script>
   <script src="./js/markdown.js"></script>
   <script src="./js/blocks.js"></script>

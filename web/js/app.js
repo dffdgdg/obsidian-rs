@@ -996,6 +996,9 @@ window.ObsApp = (() => {
       await window.ObsSync.refreshPendingBadge();
       if (gdCallback.error) {
         showToast(`Вход в Google отменён: ${gdCallback.error}`);
+      } else if (gdCallback.needsInteractiveSignIn) {
+        switchView('sync');
+        showToast('Нажмите «Войти через Google Диск», чтобы обновить сессию');
       } else if (gdCallback.setupApplied) {
         switchView('sync');
         window.ObsGDrive?.renderDriveUi?.();

@@ -691,6 +691,29 @@ window.ObsEditor = (() => {
 
     document.getElementById('btn-save-note')?.addEventListener('click', () => saveCurrent(false));
 
+    document.getElementById('btn-export-note-md')?.addEventListener('click', () => {
+      if (!currentDoc) return;
+      const content =
+        currentMode === 'notion'
+          ? window.ObsBlocks.getMarkdown()
+          : document.getElementById('note-editor')?.value || currentDoc.content || '';
+      const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      const safeTitle = (currentDoc.meta.title || 'note').replace(/[\\/:*?"<>|]/g, '_');
+      a.download = `${safeTitle}.md`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+      window.ObsApp?.showToast(`Скачано: ${safeTitle}.md`);
+    });
+
+    document.getElementById('btn-print-note')?.addEventListener('click', () => {
+      if (currentMode !== 'preview' && currentMode !== 'notion') {
+        renderPreviewAndInspector(true);
+      }
+      window.print();
+    });
+
     document.getElementById('btn-delete-note')?.addEventListener('click', async () => {
       if (!currentDoc) return;
       if (!confirm(`Удалить заметку «${currentDoc.meta.title}»?`)) return;

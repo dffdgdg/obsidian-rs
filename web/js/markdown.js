@@ -66,6 +66,18 @@ window.ObsMarkdown = (() => {
       return `\u0000CODE${idx}\u0000`;
     });
 
+    // Inline math $...$ (skip whitespace-padded prices like "$ 100" or lone "$100")
+    const mathSpans = [];
+    if (window.ObsRich?.renderMath) {
+      out = out.replace(/\$([^\s$][^$\n]*?[^\s$]|[^\s$\d])\$/g, (full, expr) => {
+        const idx = mathSpans.length;
+        // Undo escHtml only inside math parser input
+        const raw = expr.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+        mathSpans.push(window.ObsRich.renderMath(raw, false));
+        return `\u0000MATH${idx}\u0000`;
+      });
+    }
+
     // Embedded media ![[img/audio]] or markdown media ![alt](url)
     const audioExtRe = /\.(webm|ogg|m4a|mp3|wav)$/i;
     out = out.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, alt, url) => {
@@ -121,6 +133,7 @@ window.ObsMarkdown = (() => {
       }
     );
 
+    out = out.replace(/\u0000MATH(\d+)\u0000/g, (_, idx) => mathSpans[Number(idx)] || '');
     out = out.replace(/\u0000CODE(\d+)\u0000/g, (_, idx) => codeSpans[Number(idx)] || '');
     return out;
   }
@@ -154,20 +167,55 @@ window.ObsMarkdown = (() => {
         continue;
       }
 
-      // Fenced code block with Copy button
+      // Display math block $$ ... $$
+      if (trimmed.startsWith('$$')) {
+        if (trimmed.length > 4 && trimmed.endsWith('$$')) {
+          const expr = trimmed.slice(2, -2).trim();
+          html.push(window.ObsRich?.renderMath ? window.ObsRich.renderMath(expr, true) : `<pre>${escHtml(expr)}</pre>`);
+          i++;
+          continue;
+        }
+        const mLines = [];
+        const rest = trimmed.slice(2).trim();
+        if (rest) mLines.push(rest);
+        i++;
+        while (i < lines.length && !lines[i].trim().endsWith('$$')) {
+          mLines.push(lines[i]);
+          i++;
+        }
+        if (i < lines.length) {
+          const last = lines[i].trim().slice(0, -2).trim();
+          if (last) mLines.push(last);
+          i++;
+        }
+        const expr = mLines.join('\n').trim();
+        html.push(window.ObsRich?.renderMath ? window.ObsRich.renderMath(expr, true) : `<pre>${escHtml(expr)}</pre>`);
+        continue;
+      }
+
+      // Fenced code block with Copy button (and offline Mermaid / Math rendering)
       if (trimmed.startsWith('```') || trimmed.startsWith('~~~')) {
         const fence = trimmed.slice(0, 3);
         const lang = trimmed.slice(3).trim();
+        const rawLines = [];
         const codeLines = [];
         i++;
         while (i < lines.length && !lines[i].trim().startsWith(fence)) {
+          rawLines.push(lines[i]);
           codeLines.push(escHtml(lines[i]));
           i++;
         }
         i++;
-        html.push(
-          `<div class="md-code-block"><div class="md-code-hdr"><span>${escHtml(lang || 'code')}</span><button type="button" class="md-copy-btn">Копировать</button></div><pre><code class="lang-${escHtml(lang)}">${codeLines.join('\n')}</code></pre></div>`
-        );
+        const langLow = lang.toLowerCase();
+        if (langLow === 'mermaid' && window.ObsRich?.renderDiagramCard) {
+          html.push(window.ObsRich.renderDiagramCard(rawLines.join('\n')));
+        } else if ((langLow === 'math' || langLow === 'latex') && window.ObsRich?.renderMath) {
+          html.push(window.ObsRich.renderMath(rawLines.join('\n'), true));
+        } else {
+          html.push(
+            `<div class="md-code-block"><div class="md-code-hdr"><span>${escHtml(lang || 'code')}</span><button type="button" class="md-copy-btn">Копировать</button></div><pre><code class="lang-${escHtml(lang)}">${codeLines.join('\n')}</code></pre></div>`
+          );
+        }
         continue;
       }
 

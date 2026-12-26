@@ -1,4 +1,4 @@
-const CACHE_NAME = 'obsidian-rs-shell-v10';
+const CACHE_NAME = 'obsidian-rs-shell-v11';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -6,6 +6,8 @@ const SHELL_ASSETS = [
   './manifest.json',
   './icon.svg',
   './js/icons.js',
+  './js/qr.js',
+  './js/rich.js',
   './js/db.js',
   './js/markdown.js',
   './js/blocks.js',
