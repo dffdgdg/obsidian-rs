@@ -573,6 +573,7 @@ window.ObsApp = (() => {
   }
 
   function registerServiceWorker() {
+    if (window.Capacitor?.isNativePlatform?.()) return;
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('./sw.js').catch(() => {});
     }

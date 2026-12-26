@@ -43,6 +43,12 @@ window.ObsSync = (() => {
   }
 
   async function detectBackendMode() {
+    if (window.Capacitor?.isNativePlatform?.()) {
+      serverlessMode = true;
+      online = false;
+      refreshConnectionPill();
+      return true;
+    }
     try {
       const ctrl = new AbortController();
       const tid = setTimeout(() => ctrl.abort(), 1600);

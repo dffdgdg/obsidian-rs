@@ -1,0 +1,13 @@
+{
+  "appId": "io.github.dffdgdg.obsidianrs",
+  "appName": "Obsidian RS",
+  "webDir": "../../web",
+  "server": {
+    "androidScheme": "https",
+    "cleartext": true
+  },
+  "android": {
+    "allowMixedContent": true,
+    "backgroundColor": "#0c0c0e"
+  }
+}

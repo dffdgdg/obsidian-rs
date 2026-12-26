@@ -5,6 +5,18 @@
 
 ---
 
+## [0.9.1] — 2026-12-26
+
+### Добавлено
+- **Android-клиент (`.apk`) на Capacitor поверх единой папки `web/`** — [`clients/android/`](clients/android/README.md), [`.github/workflows/build-android.yml`](.github/workflows/build-android.yml):
+  - GitHub Pages продолжает работать без изменений; `webDir: "../../web"` исключает дублирование фронтенда.
+  - Автоматический патчер `clients/android/patch-android.mjs` добавляет права микрофона (`RECORD_AUDIO`), `INTERNET`, `usesCleartextTraffic` (для локального ПК-сервера) и deep link `obsidianrs://oauth`.
+  - GitHub Actions workflow собирает готовый `obsidian-rs-android-debug.apk` (Artifact + GitHub Releases на тегах `v*` или по `workflow_dispatch` с `create_release=true`).
+  - Минимальная нативная адаптация в `web/js/sync.js`, `web/js/app.js` и `web/js/gdrive.js` (`Capacitor.isNativePlatform()` — мгновенный переход в Serverless-режим, пропуск `sw.js`, открытие внешнего браузера для OAuth).
+- Обновлён `web/sw.js` до `obsidian-rs-shell-v14`.
+
+---
+
 ## [0.9.0] — 2026-12-26
 
 ### Изменено (полная переработка UI/UX)

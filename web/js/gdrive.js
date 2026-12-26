@@ -148,6 +148,16 @@ window.ObsGDrive = (() => {
     } else if (forceAccountPicker) {
       authUrl.searchParams.set('prompt', 'select_account');
     }
+    if (window.Capacitor?.isNativePlatform?.()) {
+      const browserPlugin = window.Capacitor.Plugins?.Browser;
+      if (browserPlugin?.open) {
+        browserPlugin.open({ url: authUrl.toString() });
+      } else {
+        window.open(authUrl.toString(), '_blank', 'noopener');
+      }
+      window.ObsApp?.showToast('Открыт внешний браузер (в Android APK для синка удобнее GitHub Sync)');
+      return;
+    }
     window.location.href = authUrl.toString();
   }
 

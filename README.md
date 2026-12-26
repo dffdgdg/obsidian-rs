@@ -103,7 +103,8 @@ cargo run --release --offline -- --open
 
 ```text
 ├── src/                    # Серверное ядро на Rust (Axum, Tokio, парсер, календарь, tunnel)
-├── web/                    # Автономный PWA-фронтенд (HTML, CSS, Vanilla JS, Service Worker)
+├── web/                    # Единый PWA-фронтенд (GitHub Pages, Rust-сервер и Capacitor Android)
+├── clients/android/        # Android-клиент (.apk) на Capacitor поверх общей папки web/
 ├── cloudflare-worker/      # Опциональный шаблон Cloudflare Worker (.ics CORS-прокси, Telegram-дайджест)
 ├── docs/                   # Техническая и пользовательская документация
 ├── .github/workflows/      # Автодеплой PWA на GitHub Pages
