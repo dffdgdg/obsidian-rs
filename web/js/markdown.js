@@ -118,11 +118,12 @@ window.ObsMarkdown = (() => {
       return `<a href="#" class="${cls}" data-wikilink="${escHtml(targetNote)}">${label}</a>`;
     });
 
-    // Bold, italic, strikethrough
-    out = out.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
-    out = out.replace(/__([^_\n]+)__/g, '<strong>$1</strong>');
-    out = out.replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
-    out = out.replace(/~~([^~\n]+)~~/g, '<del>$1</del>');
+    // Bold+italic, bold, italic, strikethrough (strict non-whitespace edges for single *)
+    out = out.replace(/\*\*\*([^\s*\n](?:[^*\n]*[^\s*\n])?)\*\*\*/g, '<strong><em>$1</em></strong>');
+    out = out.replace(/\*\*([^\s*\n](?:[^*\n]*[^\s*\n])?)\*\*/g, '<strong>$1</strong>');
+    out = out.replace(/__([^\s_\n](?:[^_\n]*[^\s_\n])?)__/g, '<strong>$1</strong>');
+    out = out.replace(/\*([^\s*\n](?:[^*\n]*[^\s*\n])?)\*/g, '<em>$1</em>');
+    out = out.replace(/~~([^\s~\n](?:[^~\n]*[^\s~\n])?)~~/g, '<del>$1</del>');
 
     // Inline #tags
     out = out.replace(

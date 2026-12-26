@@ -452,44 +452,49 @@ window.ObsBlocks = (() => {
     return text
       .split('\n')
       .map((line) => {
-        let out = esc(line);
-        const spans = [];
-        out = out.replace(/`([^`\n]+)`/g, (_, c) => {
-          const i = spans.length;
-          spans.push(`<span class="lp-tok lp-code"><span class="lp-mark">\`</span><code>${c}</code><span class="lp-mark">\`</span></span>`);
-          return `\u0000C${i}\u0000`;
-        });
-        const mathSpans = [];
-        if (window.ObsRich?.renderMath) {
-          out = out.replace(/\$([^\s$][^$\n]*?[^\s$]|[^\s$\d])\$/g, (_, expr) => {
-            const i = mathSpans.length;
-            const raw = expr.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
-            mathSpans.push(window.ObsRich.renderMath(raw, false));
-            return `\u0000M${i}\u0000`;
-          });
+        const tokens = parseInlineTokens(line);
+        let pos = 0;
+        let out = '';
+        const pushPlain = (segment) => {
+          if (!segment) return;
+          let p = esc(segment);
+          p = p.replace(/(^|[\s(>])#([A-Za-zА-Яа-яЁё0-9_][A-Za-zА-Яа-яЁё0-9_/\-]*)/g, (m, pfx, tag) =>
+            /^\d+$/.test(tag) ? m : `${pfx}<a href="#" class="inline-tag" data-tag="${tag}">#${tag}</a>`
+          );
+          out += p;
+        };
+        for (const t of tokens) {
+          if (t.start > pos) pushPlain(line.slice(pos, t.start));
+          if (t.type === 'code') {
+            out += `<span class="lp-tok lp-code"><span class="lp-mark">\`</span><code>${esc(t.inner)}</code><span class="lp-mark">\`</span></span>`;
+          } else if (t.type === 'math') {
+            out += window.ObsRich?.renderMath ? window.ObsRich.renderMath(t.inner, false) : esc(t.pre + t.inner + t.post);
+          } else if (t.type === 'link') {
+            out += `<a href="${esc(t.url)}" target="_blank" rel="noopener noreferrer">${esc(t.inner)}</a>`;
+          } else if (t.type === 'wikilink') {
+            const [tFull, alias] = t.inner.split('|');
+            const tNote = tFull.split('#')[0].trim();
+            const norm = tNote.replace(/\\/g, '/').replace(/\.md$/i, '').toLowerCase();
+            const exists = existingSet.size === 0 || existingSet.has(norm);
+            out += `<span class="lp-tok lp-wikilink"><span class="lp-mark">[[</span><a href="#" class="wikilink ${exists ? '' : 'missing'}" data-wikilink="${esc(tNote)}">${esc(alias ? alias.trim() : tFull)}</a><span class="lp-mark">]]</span></span>`;
+          } else if (t.type === 'bolditalic') {
+            out += `<span class="lp-tok lp-bolditalic"><span class="lp-mark">***</span><strong><em>${esc(t.inner)}</em></strong><span class="lp-mark">***</span></span>`;
+          } else if (t.type === 'bold') {
+            out += `<span class="lp-tok lp-bold"><span class="lp-mark">${esc(t.pre)}</span><strong>${esc(t.inner)}</strong><span class="lp-mark">${esc(t.post)}</span></span>`;
+          } else if (t.type === 'italic') {
+            out += `<span class="lp-tok lp-italic"><span class="lp-mark">*</span><em>${esc(t.inner)}</em><span class="lp-mark">*</span></span>`;
+          } else if (t.type === 'strike') {
+            out += `<span class="lp-tok lp-strike"><span class="lp-mark">~~</span><del>${esc(t.inner)}</del><span class="lp-mark">~~</span></span>`;
+          }
+          pos = t.end;
         }
-        out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
-        out = out.replace(/\[\[([^\[\]\n]+?)\]\]/g, (_, inner) => {
-          const [tFull, alias] = inner.split('|');
-          const tNote = tFull.split('#')[0].trim();
-          const norm = tNote.replace(/\\/g, '/').replace(/\.md$/i, '').toLowerCase();
-          const exists = existingSet.size === 0 || existingSet.has(norm);
-          return `<span class="lp-tok lp-wikilink"><span class="lp-mark">[[</span><a href="#" class="wikilink ${exists ? '' : 'missing'}" data-wikilink="${esc(tNote)}">${alias ? alias.trim() : tFull}</a><span class="lp-mark">]]</span></span>`;
-        });
-        out = out.replace(/\*\*([^*\n]+)\*\*/g, '<span class="lp-tok lp-bold"><span class="lp-mark">**</span><strong>$1</strong><span class="lp-mark">**</span></span>');
-        out = out.replace(/\*([^*\n]+)\*/g, '<span class="lp-tok lp-italic"><span class="lp-mark">*</span><em>$1</em><span class="lp-mark">*</span></span>');
-        out = out.replace(/~~([^~\n]+)~~/g, '<span class="lp-tok lp-strike"><span class="lp-mark">~~</span><del>$1</del><span class="lp-mark">~~</span></span>');
-        out = out.replace(/(^|[\s(>])#([A-Za-zА-Яа-яЁё0-9_][A-Za-zА-Яа-яЁё0-9_/\-]*)/g, (m, p, tag) =>
-          /^\d+$/.test(tag) ? m : `${p}<a href="#" class="inline-tag" data-tag="${tag}">#${tag}</a>`
-        );
-        out = out.replace(/\u0000M(\d+)\u0000/g, (_, idx) => mathSpans[Number(idx)] || '');
-        out = out.replace(/\u0000C(\d+)\u0000/g, (_, idx) => spans[Number(idx)] || '');
+        if (pos < line.length) pushPlain(line.slice(pos));
         return out || '&nbsp;';
       })
       .join('<br/>');
   }
 
-  // --- Token-level Live Preview Engine (Desktop contenteditable for text blocks) ---
+  // --- Token-level Live Preview Engine (single-pass parser, zero regex collision!) ---
   const LIVE_TEXT_TYPES = ['paragraph', 'h1', 'h2', 'h3', 'todo', 'bullet', 'numbered', 'quote'];
 
   function parseInlineTokens(text) {
@@ -498,10 +503,14 @@ window.ObsBlocks = (() => {
     let i = 0;
     const patterns = [
       { type: 'code', re: /^`([^`\n]+)`/, pre: '`', post: '`' },
+      { type: 'math', re: /^\$([^\s$][^$\n]*?[^\s$]|[^\s$\d])\$/, pre: '$', post: '$' },
+      { type: 'link', re: /^\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/, pre: '[', post: ')' },
       { type: 'wikilink', re: /^\[\[([^\[\]\n]+?)\]\]/, pre: '[[', post: ']]' },
-      { type: 'bold', re: /^\*\*([^*\n]+)\*\*/, pre: '**', post: '**' },
-      { type: 'strike', re: /^~~([^~\n]+)~~/, pre: '~~', post: '~~' },
-      { type: 'italic', re: /^\*([^*\n]+)\*/, pre: '*', post: '*' }
+      { type: 'bolditalic', re: /^\*\*\*([^\s*\n](?:[^*\n]*[^\s*\n])?)\*\*\*/, pre: '***', post: '***' },
+      { type: 'bold', re: /^\*\*([^\s*\n](?:[^*\n]*[^\s*\n])?)\*\*/, pre: '**', post: '**' },
+      { type: 'bold', re: /^__([^\s_\n](?:[^_\n]*[^\s_\n])?)__/, pre: '__', post: '__' },
+      { type: 'strike', re: /^~~([^\s~\n](?:[^~\n]*[^\s~\n])?)~~/, pre: '~~', post: '~~' },
+      { type: 'italic', re: /^\*([^\s*\n](?:[^*\n]*[^\s*\n])?)\*/, pre: '*', post: '*' }
     ];
     while (i < src.length) {
       let matched = false;
@@ -509,14 +518,13 @@ window.ObsBlocks = (() => {
       for (const p of patterns) {
         const m = slice.match(p.re);
         if (m) {
-          tokens.push({
-            start: i,
-            end: i + m[0].length,
-            type: p.type,
-            pre: p.pre,
-            inner: m[1],
-            post: p.post
-          });
+          if (p.type === 'link') {
+            tokens.push({ start: i, end: i + m[0].length, type: 'link', pre: '[', inner: m[1], url: m[2], post: `](${m[2]})` });
+          } else if (p.type === 'math' && !window.ObsRich?.renderMath) {
+            continue;
+          } else {
+            tokens.push({ start: i, end: i + m[0].length, type: p.type, pre: p.pre, inner: m[1], post: p.post });
+          }
           i += m[0].length;
           matched = true;
           break;
@@ -544,6 +552,10 @@ window.ObsBlocks = (() => {
       const isOpen = selEnd >= t.start && selStart <= t.end;
       if (isOpen) {
         out += `<span class="lp-live-open lp-${t.type}"><span class="lp-live-m">${esc(t.pre)}</span>${esc(t.inner)}<span class="lp-live-m">${esc(t.post)}</span></span>`;
+      } else if (t.type === 'link') {
+        out += `<span class="lp-live-closed lp-link" data-md-pre="[" data-md-post="${esc(t.post)}">${esc(t.inner)}</span>`;
+      } else if (t.type === 'math') {
+        out += `<span class="lp-live-closed lp-math" data-md-pre="$" data-md-post="$">${esc(t.inner)}</span>`;
       } else {
         out += `<span class="lp-live-closed lp-${t.type}" data-md-pre="${esc(t.pre)}" data-md-post="${esc(t.post)}">${esc(t.inner)}</span>`;
       }
@@ -2208,6 +2220,7 @@ window.ObsBlocks = (() => {
     insertIntoActiveBlock,
     applyToggleWrapOnTextarea,
     parseInlineTokens,
+    renderInlineHtml,
     renderLiveBlockHtml,
     isMenuOpen: () => Boolean(slashState.open || acState.open || blockMenuId),
     bindEvents
