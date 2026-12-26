@@ -13,8 +13,11 @@
 </head>
 <body data-view="notes">
   <div id="app" class="app-shell">
-    <!-- Far-Left Activity Ribbon (secondary workspace views only) -->
+    <!-- Far-Left Floating Activity Ribbon (between header & footer blocks) -->
     <nav id="app-ribbon" class="app-ribbon" aria-label="Разделы">
+      <button type="button" class="icon-btn ribbon-btn nav-item" data-view="today" title="Сегодня и задачи" aria-label="Сегодня и задачи">
+        <span data-icon="checkSquare" data-icon-size="16"></span>
+      </button>
       <button type="button" class="icon-btn ribbon-btn nav-item" data-view="calendar" title="Календарь и графики друзей" aria-label="Календарь">
         <span data-icon="calendar" data-icon-size="16"></span>
       </button>
@@ -177,7 +180,11 @@
             <span class="new-tab-title-lbl">Новая вкладка</span>
           </div>
           <div class="new-tab-center">
+            <div id="new-tab-today-summary" class="new-tab-today-summary"></div>
             <div class="new-tab-actions">
+              <button type="button" class="new-tab-pill" data-nt-act="today">
+                <span class="nt-left"><span data-icon="checkSquare" data-icon-size="16"></span> Сегодня и задачи</span>
+              </button>
               <button type="button" class="new-tab-pill" data-nt-act="new-note">
                 <span class="nt-left"><span data-icon="filePlus" data-icon-size="16"></span> Новая заметка</span>
                 <kbd class="kbd-hint">Ctrl + N</kbd>
@@ -395,6 +402,69 @@
         </div>
       </section>
 
+      <!-- VIEW: TODAY & TASKS HUB -->
+      <section id="view-today" class="view">
+        <div class="view-header">
+          <div class="view-title-ico">
+            <button type="button" class="icon-btn expand-sb-btn" data-expand-sidebar="1" title="Показать боковую панель (Ctrl+\)">
+              <span data-icon="panelLeft" data-icon-size="15"></span>
+            </button>
+            <div>
+              <h2>Сегодня</h2>
+              <div id="today-date-sub" class="muted"></div>
+            </div>
+          </div>
+          <div class="view-controls">
+            <button type="button" class="btn small" id="btn-today-open-daily"><span data-icon="sun" data-icon-size="14"></span> Заметка дня</button>
+            <button type="button" class="btn small" id="btn-today-open-cal"><span data-icon="calendar" data-icon-size="14"></span> Календарь</button>
+            <button type="button" class="icon-btn" id="btn-today-refresh" title="Обновить"><span data-icon="refresh" data-icon-size="15"></span></button>
+          </div>
+        </div>
+        <div class="today-body">
+          <div class="today-grid">
+            <div class="card today-card">
+              <div class="today-card-hdr">
+                <h3>Кто свободен сегодня</h3>
+                <span id="today-free-badge" class="status-badge free">0</span>
+              </div>
+              <div id="today-friends-list" class="today-list"></div>
+              <div class="today-card-foot">
+                <button type="button" class="btn small" id="btn-today-find-slot"><span data-icon="search" data-icon-size="13"></span> Подобрать общее окно</button>
+              </div>
+            </div>
+            <div class="card today-card">
+              <div class="today-card-hdr">
+                <h3>Планы на сегодня</h3>
+                <span id="today-events-badge" class="status-badge">0</span>
+              </div>
+              <div id="today-events-list" class="today-list"></div>
+            </div>
+          </div>
+          <div class="card today-card today-tasks-card">
+            <div class="today-card-hdr">
+              <div class="today-tasks-title">
+                <h3>Задачи со всех заметок</h3>
+                <span id="today-tasks-count" class="status-badge">0 откр.</span>
+              </div>
+              <div class="filter-pills">
+                <button type="button" class="pill active" data-today-filter="open">Открытые</button>
+                <button type="button" class="pill" data-today-filter="done">Готовые</button>
+                <button type="button" class="pill" data-today-filter="all">Все</button>
+              </div>
+            </div>
+            <div class="today-tasks-toolbar">
+              <div class="today-quick-add">
+                <input type="text" id="today-quick-task-input" placeholder="+ Быстрая задача в заметку дня…" autocomplete="off" />
+                <button type="button" class="btn primary small" id="btn-today-add-task">Добавить</button>
+              </div>
+              <input type="search" id="today-task-search" placeholder="Фильтр по тексту или заметке…" autocomplete="off" />
+            </div>
+            <div id="today-task-tags" class="filter-pills today-task-tags"></div>
+            <div id="today-tasks-list" class="today-tasks-list"></div>
+          </div>
+        </div>
+      </section>
+
       <!-- VIEW: GRAPH -->
       <section id="view-graph" class="view">
         <div class="view-header">
@@ -582,6 +652,14 @@
                 <label>Кого учитывать (можно отметить себя и друзей):</label>
                 <div id="mutual-friends-checks" class="checks-grid"></div>
               </div>
+              <div class="mutual-presets" role="group" aria-label="Быстрые пресеты">
+                <button type="button" class="pill" data-mutual-preset="7d">7 дней</button>
+                <button type="button" class="pill" data-mutual-preset="14d">14 дней</button>
+                <button type="button" class="pill" data-mutual-preset="evening">Вечер 18–23</button>
+                <button type="button" class="pill" data-mutual-preset="day">День 10–18</button>
+                <button type="button" class="pill" data-mutual-preset="120m">2 ч</button>
+                <button type="button" class="pill" data-mutual-preset="180m">3 ч</button>
+              </div>
               <div class="form-row">
                 <div class="form-group">
                   <label>С даты</label>
@@ -591,6 +669,14 @@
                   <label>По дату</label>
                   <input type="date" id="mutual-end-date" />
                 </div>
+              </div>
+              <div class="mutual-presets" role="group" aria-label="Быстрые пресеты">
+                <button type="button" class="pill" data-mutual-preset="7d">7 дней</button>
+                <button type="button" class="pill" data-mutual-preset="14d">14 дней</button>
+                <button type="button" class="pill" data-mutual-preset="evening">Вечер 18–23</button>
+                <button type="button" class="pill" data-mutual-preset="day">День 10–18</button>
+                <button type="button" class="pill" data-mutual-preset="120m">2 ч</button>
+                <button type="button" class="pill" data-mutual-preset="180m">3 ч</button>
               </div>
               <div class="form-row">
                 <div class="form-group">
@@ -611,7 +697,12 @@
               </button>
             </div>
             <div class="mutual-results card">
-              <h3>Найденные свободные слоты</h3>
+              <div class="mutual-results-hdr">
+                <h3>Найденные свободные слоты</h3>
+                <button type="button" class="btn small hidden" id="btn-copy-mutual-slots">
+                  <span data-icon="copy" data-icon-size="13"></span> Скопировать для чата
+                </button>
+              </div>
               <div id="mutual-slots-list" class="mutual-slots-list"></div>
             </div>
           </div>
@@ -690,9 +781,9 @@
               <div class="settings-card" id="upd-card">
                 <div class="setting-row">
                   <div class="setting-info">
-                    <div class="setting-name">Версия <span id="upd-current-version">v2.0.2</span></div>
+                    <div class="setting-name">Версия <span id="upd-current-version">v2.1.0</span></div>
                     <div class="setting-desc" id="upd-status-box">Новые сборки проверяются через GitHub Releases</div>
-                    <a href="https://github.com/dffdgdg/obsidian-rs/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer" class="setting-link">Список изменений</a>
+                    <a href="https://github.com/dffdgdg/tempo/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer" class="setting-link">Список изменений</a>
                   </div>
                   <div class="setting-ctrl">
                     <button type="button" class="btn primary hidden" id="btn-upd-install"><span data-icon="download" data-icon-size="14"></span> Скачать</button>
@@ -723,7 +814,7 @@
                     <div class="setting-name">Получить помощь</div>
                     <div class="setting-desc">Документация, инструкции по синхронизации и сборке клиентов.</div>
                   </div>
-                  <a href="https://github.com/dffdgdg/obsidian-rs#readme" target="_blank" rel="noopener noreferrer" class="btn">Открыть</a>
+                  <a href="https://github.com/dffdgdg/tempo#readme" target="_blank" rel="noopener noreferrer" class="btn">Открыть</a>
                 </div>
               </div>
 
@@ -918,7 +1009,15 @@
                 <div class="card">
                   <h3 class="card-h3-ico"><span data-icon="cloud" data-icon-size="16"></span> Прямая синхронизация с GitHub (Sync 2.0)</h3>
                   <p class="muted">Позволяет писать заметки с ПК и телефона и синхронизировать напрямую через ваш приватный GitHub-репозиторий без включённого сервера.</p>
-                  <div class="form-row">
+                  <div class="mutual-presets" role="group" aria-label="Быстрые пресеты">
+                <button type="button" class="pill" data-mutual-preset="7d">7 дней</button>
+                <button type="button" class="pill" data-mutual-preset="14d">14 дней</button>
+                <button type="button" class="pill" data-mutual-preset="evening">Вечер 18–23</button>
+                <button type="button" class="pill" data-mutual-preset="day">День 10–18</button>
+                <button type="button" class="pill" data-mutual-preset="120m">2 ч</button>
+                <button type="button" class="pill" data-mutual-preset="180m">3 ч</button>
+              </div>
+              <div class="form-row">
                     <div class="form-group">
                       <label>Репозиторий (owner/repo)</label>
                       <input type="text" id="gh-repo" placeholder="username/obsidian-vault" />
@@ -989,14 +1088,30 @@
                   <div id="git-status-box" class="git-status-box">Загрузка статуса Git...</div>
                   <div class="form-group" style="margin-top: 10px;">
                     <label>Git Remote URL:</label>
-                    <div class="form-row">
+                    <div class="mutual-presets" role="group" aria-label="Быстрые пресеты">
+                <button type="button" class="pill" data-mutual-preset="7d">7 дней</button>
+                <button type="button" class="pill" data-mutual-preset="14d">14 дней</button>
+                <button type="button" class="pill" data-mutual-preset="evening">Вечер 18–23</button>
+                <button type="button" class="pill" data-mutual-preset="day">День 10–18</button>
+                <button type="button" class="pill" data-mutual-preset="120m">2 ч</button>
+                <button type="button" class="pill" data-mutual-preset="180m">3 ч</button>
+              </div>
+              <div class="form-row">
                       <input type="text" id="git-remote-input" placeholder="https://github.com/user/my-vault.git" />
                       <button class="btn" id="btn-git-init">Инициализировать Git</button>
                     </div>
                   </div>
                   <div class="form-group">
                     <label>Сообщение коммита:</label>
-                    <div class="form-row">
+                    <div class="mutual-presets" role="group" aria-label="Быстрые пресеты">
+                <button type="button" class="pill" data-mutual-preset="7d">7 дней</button>
+                <button type="button" class="pill" data-mutual-preset="14d">14 дней</button>
+                <button type="button" class="pill" data-mutual-preset="evening">Вечер 18–23</button>
+                <button type="button" class="pill" data-mutual-preset="day">День 10–18</button>
+                <button type="button" class="pill" data-mutual-preset="120m">2 ч</button>
+                <button type="button" class="pill" data-mutual-preset="180m">3 ч</button>
+              </div>
+              <div class="form-row">
                       <input type="text" id="git-commit-msg" placeholder="Авто-синхронизация заметок" />
                       <button class="btn primary" id="btn-git-sync">Commit + Pull + Push</button>
                     </div>
@@ -1032,10 +1147,18 @@
               <div class="card" id="wf-card">
                 <h3 class="card-h3-ico"><span data-icon="globe" data-icon-size="16"></span> Cloudflare Worker (опционально)</h3>
                 <p class="muted">Прокси для внешних <code>.ics</code> без CORS, публикация read-only календаря друзьям и утренний дайджест в Telegram. Шаблон лежит в <code>cloudflare-worker/</code>.</p>
-                <div class="form-row">
+                <div class="mutual-presets" role="group" aria-label="Быстрые пресеты">
+                <button type="button" class="pill" data-mutual-preset="7d">7 дней</button>
+                <button type="button" class="pill" data-mutual-preset="14d">14 дней</button>
+                <button type="button" class="pill" data-mutual-preset="evening">Вечер 18–23</button>
+                <button type="button" class="pill" data-mutual-preset="day">День 10–18</button>
+                <button type="button" class="pill" data-mutual-preset="120m">2 ч</button>
+                <button type="button" class="pill" data-mutual-preset="180m">3 ч</button>
+              </div>
+              <div class="form-row">
                   <div class="form-group" style="flex:2;">
                     <label>URL Worker'а</label>
-                    <input type="url" id="wf-url" placeholder="https://obsidian-rs-worker.yourname.workers.dev" />
+                    <input type="url" id="wf-url" placeholder="https://tempo-worker.yourname.workers.dev" />
                   </div>
                   <div class="form-group">
                     <label>ACCESS_KEY (опц.)</label>
@@ -1498,6 +1621,7 @@
   <script src="./js/split.js"></script>
   <script src="./js/updater.js"></script>
   <script src="./js/calendar.js"></script>
+  <script src="./js/today.js"></script>
   <script src="./js/app.js"></script>
 </body>
 </html>

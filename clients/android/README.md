@@ -6,7 +6,7 @@
 
 В репозитории настроен workflow [`.github/workflows/build-android.yml`](../../.github/workflows/build-android.yml):
 
-1. Автоматически запускается при пуше тега вида `v*` (например, `v0.9.1`) и прикрепляет готовый `obsidian-rs-android-debug.apk` в **GitHub Releases**.
+1. Автоматически запускается при пуше тега вида `v*` (например, `v2.1.0`) и прикрепляет готовый `tempo-android.apk` в **GitHub Releases**.
 2. Также запускается вручную: **Actions → Build Android APK → Run workflow** (скачать APK можно из Artifacts; галочка `create_release` создаст/обновит релиз).
 
 > Сборка подписана стандартным Android debug-ключом, поэтому `.apk` устанавливается напрямую на любой телефон (Android попросит разрешить установку из этого источника).

@@ -920,7 +920,7 @@ window.ObsSync = (() => {
       const blob = new Blob([payload], { type: 'application/json' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = `obsidian-rs-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `tempo-backup-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
     });
 

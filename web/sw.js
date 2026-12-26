@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tempo-shell-v34';
+const CACHE_NAME = 'tempo-shell-v35';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -21,6 +21,7 @@ const SHELL_ASSETS = [
   './js/split.js',
   './js/updater.js',
   './js/calendar.js',
+  './js/today.js',
   './js/app.js'
 ];
 

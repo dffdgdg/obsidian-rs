@@ -61,7 +61,7 @@ jobs:
       - name: Upload installer artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: obsidian-rs-windows-desktop
+          name: tempo-windows-desktop
           path: dist-desktop/*
           retention-days: 30
 

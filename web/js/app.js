@@ -46,6 +46,7 @@ window.ObsApp = (() => {
   }
 
   const VIEW_TITLES = {
+    today: 'Сегодня',
     notes: 'Заметки',
     calendar: 'Календарь',
     database: 'База и Канбан',
@@ -116,6 +117,7 @@ window.ObsApp = (() => {
           : VIEW_TITLES[viewName] || 'Tempo';
     }
 
+    if (viewName === 'today') window.ObsToday?.refresh?.();
     if (viewName === 'graph') window.ObsGraph.loadAndRender();
     if (viewName === 'database') window.ObsDatabase.loadAndRender();
     if (viewName === 'calendar') window.ObsCalendar.refreshData();
@@ -297,6 +299,7 @@ window.ObsApp = (() => {
     renderTabs();
     renderTreeFromMeta();
     closeMobileSidebar();
+    window.ObsToday?.renderNewTabSummary?.();
   }
 
   function renderTabs() {
@@ -807,10 +810,15 @@ window.ObsApp = (() => {
         document.body.classList.add('resizing-sidebar');
         resizer.setPointerCapture?.(e.pointerId);
       });
-      const getRibbonW = () => document.getElementById('app-ribbon')?.getBoundingClientRect().width || 0;
+      const getRibbonRight = () => {
+        const el = document.getElementById('app-ribbon');
+        if (!el || window.innerWidth <= 860) return 0;
+        const r = el.getBoundingClientRect();
+        return r.width > 0 ? r.right : 0;
+      };
       window.addEventListener('pointermove', (e) => {
         if (!dragging) return;
-        const sbX = e.clientX - getRibbonW();
+        const sbX = e.clientX - getRibbonRight();
         if (sbX < 130) {
           dragging = false;
           document.body.classList.remove('resizing-sidebar');
@@ -826,7 +834,7 @@ window.ObsApp = (() => {
         dragging = false;
         dragPointerId = null;
         document.body.classList.remove('resizing-sidebar');
-        const finalW = applyW(e.clientX - getRibbonW());
+        const finalW = applyW(e.clientX - getRibbonRight());
         localStorage.setItem('obs_sidebar_w', String(finalW));
       });
       resizer.addEventListener('dblclick', () => {
@@ -1244,6 +1252,7 @@ window.ObsApp = (() => {
       const act = btn.dataset.ntAct;
       if (act === 'new-note') promptNewNote();
       else if (act === 'daily') openDailyNote();
+      else if (act === 'today') switchView('today');
       else if (act === 'calendar') switchView('calendar');
       else if (act === 'database') switchView('database');
       else if (act === 'graph') switchView('graph');
@@ -1546,6 +1555,7 @@ window.ObsApp = (() => {
     window.ObsGraph.bindEvents();
     window.ObsDatabase.bindEvents();
     window.ObsCalendar.bindEvents();
+    window.ObsToday?.bindEvents?.();
     window.ObsSync.bindEvents();
     window.ObsGDrive?.bindEvents?.();
     window.ObsCrypto?.bindEvents?.();

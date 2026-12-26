@@ -197,7 +197,7 @@ window.ObsDatabase = (() => {
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `obsidian-rs-database-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `tempo-database-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1500);
     window.ObsApp?.showToast('Таблица экспортирована в CSV');

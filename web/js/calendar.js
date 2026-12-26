@@ -1691,6 +1691,97 @@ window.ObsCalendar = (() => {
     }
   }
 
+  let lastMutualSlots = [];
+  let lastMutualNames = '';
+
+  function scoreMutualSlot(s) {
+    const dt = parseYmd(s.date);
+    const dow = dt.getDay(); // 0=Sun, 6=Sat
+    const isWeekend = dow === 0 || dow === 6;
+    const startH = Number((s.start_time || '00:00').split(':')[0]);
+    const endH = Number((s.end_time || '00:00').split(':')[0]);
+    const hasEvening = endH >= 19 || startH >= 17;
+    return (isWeekend ? 40 : 0) + (hasEvening ? 30 : 0) + Math.min(240, s.duration_minutes || 0) / 4;
+  }
+
+  async function copyMutualSlotsForChat() {
+    if (!lastMutualSlots.length) {
+      window.ObsApp?.showToast('Сначала найдите свободные окна');
+      return;
+    }
+    const header = lastMutualNames ? `Когда свободны (${lastMutualNames}):` : 'Общие свободные окна:';
+    const top = lastMutualSlots.slice(0, 5).map((s, idx) => {
+      const dow = parseYmd(s.date).toLocaleDateString('ru-RU', { weekday: 'short', day: 'numeric', month: 'short' });
+      const hrs = (s.duration_minutes / 60).toFixed(1).replace(/\.0$/, '');
+      return `${idx + 1}. ${dow} — ${s.start_time}–${s.end_time} (${hrs} ч)`;
+    });
+    const text = [header, ...top].join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      window.ObsApp?.showToast('Слоты скопированы для чата');
+    } catch {
+      window.ObsApp?.showToast('Не удалось скопировать в буфер');
+    }
+  }
+
+  function applyMutualPreset(preset) {
+    const today = toYmd(new Date());
+    const startEl = document.getElementById('mutual-start-date');
+    const endEl = document.getElementById('mutual-end-date');
+    const wsEl = document.getElementById('mutual-win-start');
+    const weEl = document.getElementById('mutual-win-end');
+    const durEl = document.getElementById('mutual-min-dur');
+    if (preset === '7d' && startEl && endEl) {
+      startEl.value = today;
+      endEl.value = addDaysYmd(today, 6);
+    } else if (preset === '14d' && startEl && endEl) {
+      startEl.value = today;
+      endEl.value = addDaysYmd(today, 13);
+    } else if (preset === 'evening' && wsEl && weEl) {
+      wsEl.value = '18:00';
+      weEl.value = '23:30';
+    } else if (preset === 'day' && wsEl && weEl) {
+      wsEl.value = '10:00';
+      weEl.value = '18:00';
+    } else if (preset === '120m' && durEl) {
+      durEl.value = '120';
+    } else if (preset === '180m' && durEl) {
+      durEl.value = '180';
+    }
+    findMutualSlots();
+  }
+
+  function getTodayOverview() {
+    const ymd = toYmd(new Date());
+    const label = parseYmd(ymd).toLocaleDateString('ru-RU', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long'
+    });
+    const me = getSelfProfile();
+    const myBlocks = me ? (resolveFriendDayLocal(me, ymd).intervals || []).filter((iv) => iv.status !== 'free') : [];
+    const friendsList = getFriendsOnly();
+    const friendsFree = [];
+    const friendsBusy = [];
+    for (const f of friendsList) {
+      const sched = resolveFriendDayLocal(f, ymd);
+      const busy = (sched.intervals || []).filter((iv) => iv.status !== 'free');
+      if (busy.length === 0) {
+        friendsFree.push({ id: f.id, name: f.name, note: 'Свободен весь день' });
+      } else {
+        const eveningFree = computeFreeSlotsForDay([f], ymd, '18:00', '23:30', 60);
+        if (eveningFree.length > 0) {
+          friendsFree.push({ id: f.id, name: f.name, note: `Своб. ${eveningFree[0].start_time}–${eveningFree[0].end_time}` });
+        } else {
+          const iv = busy[0];
+          friendsBusy.push({ id: f.id, name: f.name, note: `${iv.start_time}–${iv.end_time} ${iv.label || ''}`.trim() });
+        }
+      }
+    }
+    const mutualSlots = friendsList.length > 0 ? computeFreeSlotsForDay(profiles, ymd, '09:00', '23:30', 60) : [];
+    return { date: ymd, label, myBlocks, friendsFree, friendsBusy, mutualSlots };
+  }
+
   async function findMutualSlots() {
     const selectedIds = Array.from(document.querySelectorAll('#mutual-friends-checks input:checked')).map((i) => i.value);
     const startDate = document.getElementById('mutual-start-date').value;
@@ -1723,8 +1814,12 @@ window.ObsCalendar = (() => {
     }
 
     const list = document.getElementById('mutual-slots-list');
+    const copyBtn = document.getElementById('btn-copy-mutual-slots');
     if (!list) return;
     if (slots.length === 0) {
+      lastMutualSlots = [];
+      lastMutualNames = '';
+      if (copyBtn) copyBtn.classList.add('hidden');
       list.innerHTML = '<div class="muted">Общих свободных окон с заданными параметрами не найдено.</div>';
       return;
     }
@@ -1734,15 +1829,35 @@ window.ObsCalendar = (() => {
       .map((f) => f.name)
       .join(', ');
 
-    list.innerHTML = slots
+    const ranked = slots
+      .slice()
+      .map((s) => ({ ...s, _score: scoreMutualSlot(s) }))
+      .sort((a, b) => b._score - a._score || a.date.localeCompare(b.date));
+    const topKeys = new Set(ranked.slice(0, 3).map((s) => `${s.date}|${s.start_time}|${s.end_time}`));
+    const rankMap = new Map();
+    ranked.slice(0, 3).forEach((s, idx) => rankMap.set(`${s.date}|${s.start_time}|${s.end_time}`, idx + 1));
+
+    lastMutualSlots = ranked;
+    lastMutualNames = names;
+    if (copyBtn) copyBtn.classList.remove('hidden');
+
+    const ordered = [
+      ...ranked.slice(0, 3),
+      ...slots.filter((s) => !topKeys.has(`${s.date}|${s.start_time}|${s.end_time}`))
+    ];
+
+    list.innerHTML = ordered
       .map((s) => {
+        const key = `${s.date}|${s.start_time}|${s.end_time}`;
+        const rank = rankMap.get(key);
         const dow = parseYmd(s.date).toLocaleDateString('ru-RU', { weekday: 'short', day: 'numeric', month: 'short' });
         const hrs = (s.duration_minutes / 60).toFixed(1).replace(/\.0$/, '');
+        const badge = rank ? `<span class="status-badge free">${rank === 1 ? 'Лучший' : `Топ-${rank}`}</span>` : '';
         return `
-          <div class="mutual-slot-item">
+          <div class="mutual-slot-item ${rank ? 'top-slot' : ''}">
             <div>
-              <strong>${dow} (${s.date})</strong>
-              <div>${s.start_time} – ${s.end_time} <span class="status-badge free">${hrs} ч свободно</span></div>
+              <strong>${dow} (${s.date})</strong> ${badge}
+              <div>${s.start_time} – ${s.end_time} <span class="muted">${hrs} ч свободно</span></div>
             </div>
             <div class="btn-row" style="margin:0;">
               <button class="btn small" data-book-slot="${s.date}" data-book-start="${s.start_time}" data-book-end="${s.end_time}">+ В планы</button>
@@ -2035,7 +2150,7 @@ window.ObsCalendar = (() => {
         const eh = iv.end_minute >= 1440 ? '00' : String(Math.floor(iv.end_minute / 60)).padStart(2, '0');
         const em = iv.end_minute >= 1440 ? '00' : String(iv.end_minute % 60).padStart(2, '0');
         lines.push('BEGIN:VEVENT');
-        lines.push(`UID:${friend.id}-${compact}-${idx}@obsidian-rs`);
+        lines.push(`UID:${friend.id}-${compact}-${idx}@tempo`);
         lines.push(`DTSTART:${compact}T${sh}${sm}00`);
         lines.push(`DTEND:${eYmd}T${eh}${em}00`);
         lines.push(`SUMMARY:${friend.name} — ${iv.label}`);
@@ -2426,6 +2541,10 @@ window.ObsCalendar = (() => {
     });
 
     document.getElementById('btn-find-mutual')?.addEventListener('click', findMutualSlots);
+    document.getElementById('btn-copy-mutual-slots')?.addEventListener('click', copyMutualSlotsForChat);
+    document.querySelectorAll('[data-mutual-preset]').forEach((b) => {
+      b.addEventListener('click', () => applyMutualPreset(b.dataset.mutualPreset));
+    });
     document.getElementById('mutual-slots-list')?.addEventListener('click', async (e) => {
       const btn = e.target.closest('[data-meeting-date]');
       if (!btn) return;
@@ -2860,5 +2979,5 @@ window.ObsCalendar = (() => {
     }, 60000);
   }
 
-  return { refreshData, buildDaySummaryText, parseIcsEventsLocal, bindEvents };
+  return { refreshData, buildDaySummaryText, getTodayOverview, parseIcsEventsLocal, bindEvents };
 })();
