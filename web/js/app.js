@@ -215,7 +215,16 @@ window.ObsApp = (() => {
     }
   }
 
+  function closeMobInspPopovers() {
+    document.getElementById('mob-insp-switcher-menu')?.classList.add('hidden');
+    document.getElementById('mob-insp-more-menu')?.classList.add('hidden');
+    document.getElementById('mob-insp-scrim')?.classList.add('hidden');
+    document.getElementById('btn-mob-insp-switcher')?.setAttribute('aria-expanded', 'false');
+    document.getElementById('btn-mob-insp-more')?.setAttribute('aria-expanded', 'false');
+  }
+
   function closeMobileOverlays() {
+    closeMobInspPopovers();
     document.getElementById('mobile-fab-menu')?.classList.add('hidden');
     document.getElementById('mobile-tabs-sheet')?.classList.add('hidden');
     document.getElementById('mobile-sheet-backdrop')?.classList.add('hidden');
@@ -292,6 +301,7 @@ window.ObsApp = (() => {
 
   function closeMobileSidebar() {
     closeMobSbPopovers();
+    closeMobInspPopovers();
     document.getElementById('app-ribbon')?.classList.remove('open');
     document.getElementById('vault-sidebar')?.classList.remove('open');
     document.getElementById('inspector-panel')?.classList.remove('mobile-show');
@@ -1309,6 +1319,23 @@ window.ObsApp = (() => {
     });
 
     // Right Inspector Tabs (Links / TOC / Graph / History)
+    const INSP_META = {
+      links: { ico: 'link2', lbl: 'Обратные ссылки' },
+      toc: { ico: 'list', lbl: 'Структура' },
+      graph: { ico: 'network', lbl: 'Локальный граф' },
+      history: { ico: 'history', lbl: 'История версий' }
+    };
+    const syncMobInspUi = (tabName) => {
+      const cur = tabName || localStorage.getItem('obs_inspector_tab') || 'links';
+      const info = INSP_META[cur] || INSP_META.links;
+      const icoEl = document.getElementById('mob-insp-cur-ico');
+      const lblEl = document.getElementById('mob-insp-cur-lbl');
+      if (icoEl) icoEl.innerHTML = window.ObsIcons.svg(info.ico, 18);
+      if (lblEl) lblEl.textContent = info.lbl;
+      document.querySelectorAll('#mob-insp-switcher-menu .mob-sb-chip[data-mob-insp-tab]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.mobInspTab === cur);
+      });
+    };
     const setInspectorTab = (tabName) => {
       document.querySelectorAll('.insp-tab-btn[data-insp-tab]').forEach((b) => {
         b.classList.toggle('active', b.dataset.inspTab === tabName);
@@ -1317,15 +1344,67 @@ window.ObsApp = (() => {
         p.classList.toggle('active', p.dataset.inspPane === tabName);
       });
       localStorage.setItem('obs_inspector_tab', tabName);
+      syncMobInspUi(tabName);
       if (tabName === 'graph') window.ObsEditor?.refreshLocalGraph?.();
     };
     const savedInspTab = localStorage.getItem('obs_inspector_tab');
     if (savedInspTab && ['links', 'toc', 'graph', 'history'].includes(savedInspTab)) {
       setInspectorTab(savedInspTab);
+    } else {
+      syncMobInspUi('links');
     }
     document.querySelector('.inspector-tabs')?.addEventListener('click', (e) => {
       const btn = e.target.closest('.insp-tab-btn[data-insp-tab]');
       if (btn) setInspectorTab(btn.dataset.inspTab);
+    });
+
+    // Mobile Right Inspector Floating Dock, Switcher Pills & Overflow Menu
+    const toggleMobInspMenu = (menuId, btnId) => {
+      const target = document.getElementById(menuId);
+      const willOpen = target?.classList.contains('hidden');
+      closeMobInspPopovers();
+      if (willOpen && target) {
+        syncMobInspUi();
+        target.classList.remove('hidden');
+        document.getElementById('mob-insp-scrim')?.classList.remove('hidden');
+        document.getElementById(btnId)?.setAttribute('aria-expanded', 'true');
+      }
+    };
+    document.getElementById('mob-insp-scrim')?.addEventListener('click', closeMobInspPopovers);
+    document.getElementById('btn-mob-insp-switcher')?.addEventListener('click', () => {
+      toggleMobInspMenu('mob-insp-switcher-menu', 'btn-mob-insp-switcher');
+    });
+    document.getElementById('btn-mob-insp-more')?.addEventListener('click', () => {
+      toggleMobInspMenu('mob-insp-more-menu', 'btn-mob-insp-more');
+    });
+    document.getElementById('btn-mob-insp-refresh')?.addEventListener('click', () => {
+      closeMobInspPopovers();
+      window.ObsEditor?.refreshLocalGraph?.();
+      showToast('Данные обновлены');
+    });
+    document.getElementById('mob-insp-switcher-menu')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-mob-insp-tab]');
+      if (!btn) return;
+      closeMobInspPopovers();
+      setInspectorTab(btn.dataset.mobInspTab);
+    });
+    document.getElementById('mob-insp-more-menu')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-mob-insp-act]');
+      if (!btn) return;
+      const act = btn.dataset.mobInspAct;
+      closeMobInspPopovers();
+      if (act === 'refresh') {
+        window.ObsEditor?.refreshLocalGraph?.();
+        showToast('Данные обновлены');
+      } else if (act === 'export') {
+        closeMobileSidebar();
+        document.querySelector('[data-mob-note-act="export"]')?.click();
+      } else if (act === 'print') {
+        closeMobileSidebar();
+        document.querySelector('[data-mob-note-act="print"]')?.click();
+      } else if (act === 'close') {
+        closeMobileSidebar();
+      }
     });
 
     // Collapse / Expand All Folders button in file tree
@@ -2125,6 +2204,7 @@ window.ObsApp = (() => {
         }
         closeAllPopovers();
         closeMobSbPopovers();
+        closeMobInspPopovers();
         closeMobileOverlays();
         return;
       }

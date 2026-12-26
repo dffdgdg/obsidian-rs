@@ -507,6 +507,40 @@
             </div>
           </div>
           </div>
+
+          <!-- Mobile Right Inspector Scrim, Switcher Pills, Overflow Menu & Floating Bottom Dock -->
+          <div id="mob-insp-scrim" class="mob-sb-scrim hidden mobile-only"></div>
+
+          <div id="mob-insp-switcher-menu" class="mob-insp-switcher-menu hidden mobile-only" role="menu" aria-label="Вкладки правой панели">
+            <button type="button" class="mob-sb-chip" data-mob-insp-tab="history"><span data-icon="history" data-icon-size="17"></span><span>История версий</span></button>
+            <button type="button" class="mob-sb-chip" data-mob-insp-tab="graph"><span data-icon="network" data-icon-size="17"></span><span>Локальный граф</span></button>
+            <button type="button" class="mob-sb-chip" data-mob-insp-tab="toc"><span data-icon="list" data-icon-size="17"></span><span>Структура</span></button>
+            <button type="button" class="mob-sb-chip active" data-mob-insp-tab="links"><span data-icon="link2" data-icon-size="17"></span><span>Обратные ссылки</span></button>
+          </div>
+
+          <div id="mob-insp-more-menu" class="mob-sb-popover mob-insp-more-menu hidden mobile-only" role="menu" aria-label="Действия правой панели">
+            <button type="button" data-mob-insp-act="refresh"><span data-icon="refresh" data-icon-size="16"></span><span>Обновить данные</span></button>
+            <button type="button" data-mob-insp-act="export"><span data-icon="download" data-icon-size="16"></span><span>Скачать (.md)</span></button>
+            <button type="button" data-mob-insp-act="print"><span data-icon="printer" data-icon-size="16"></span><span>Печать / PDF</span></button>
+            <div class="ctx-sep"></div>
+            <button type="button" data-mob-insp-act="close"><span data-icon="x" data-icon-size="16"></span><span>Закрыть панель</span></button>
+          </div>
+
+          <div class="mob-insp-dock mobile-only" aria-label="Панель инспектора">
+            <button type="button" class="mob-sb-settings-btn" id="btn-mob-insp-refresh" title="Обновить" aria-label="Обновить данные">
+              <span data-icon="refresh" data-icon-size="19"></span>
+            </button>
+            <div class="mob-sb-pill-group mob-insp-pill-group">
+              <button type="button" class="mob-sb-switcher-btn mob-insp-switcher-btn" id="btn-mob-insp-switcher" aria-haspopup="menu" aria-expanded="false">
+                <span id="mob-insp-cur-ico" data-icon="link2" data-icon-size="18"></span>
+                <span id="mob-insp-cur-lbl" class="mob-insp-cur-lbl">Обратные ссылки</span>
+                <span data-icon="chevronsUpDown" data-icon-size="14"></span>
+              </button>
+              <button type="button" class="mob-sb-more-btn" id="btn-mob-insp-more" title="Действия" aria-label="Действия" aria-haspopup="menu" aria-expanded="false">
+                <span data-icon="moreHorizontal" data-icon-size="20"></span>
+              </button>
+            </div>
+          </div>
           </div>
         </aside>
         </div>
@@ -972,7 +1006,7 @@
               <div class="settings-card" id="upd-card">
                 <div class="setting-row">
                   <div class="setting-info">
-                    <div class="setting-name">Версия <span id="upd-current-version">v2.9.0</span></div>
+                    <div class="setting-name">Версия <span id="upd-current-version">v2.10.0</span></div>
                     <div class="setting-desc" id="upd-status-box">Новые сборки проверяются через GitHub Releases</div>
                     <a href="https://github.com/dffdgdg/tempo/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer" class="setting-link">Список изменений</a>
                   </div>
