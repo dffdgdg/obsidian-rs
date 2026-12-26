@@ -14,6 +14,14 @@ window.ObsApp = (() => {
   let navHistory = [];
   let navIndex = -1;
   let collapsedFolders = new Set(JSON.parse(localStorage.getItem('obs_collapsed_folders') || '[]'));
+  let fileSortMode = localStorage.getItem('obs_file_sort') || 'name-asc';
+  const SORT_LABELS = {
+    'name-asc': 'Имя (А → Я)',
+    'name-desc': 'Имя (Я → А)',
+    'updated-desc': 'Сначала новые',
+    'updated-asc': 'Сначала старые'
+  };
+  let mobSbPanel = 'files';
   let emptyFolders = new Set(JSON.parse(localStorage.getItem('obs_empty_folders') || '[]'));
   const rawBookmarks = localStorage.getItem('obs_bookmarks');
   const initBookmarks = rawBookmarks !== null
@@ -272,7 +280,18 @@ window.ObsApp = (() => {
     if (viewName === 'calendar') window.ObsCalendar.refreshData();
   }
 
+  function closeMobSbPopovers() {
+    document.getElementById('mob-sb-switcher-menu')?.classList.add('hidden');
+    document.getElementById('mob-sb-more-menu')?.classList.add('hidden');
+    document.getElementById('mob-sb-vault-menu')?.classList.add('hidden');
+    document.getElementById('mob-sb-scrim')?.classList.add('hidden');
+    document.getElementById('btn-mob-sb-switcher')?.setAttribute('aria-expanded', 'false');
+    document.getElementById('btn-mob-sb-more')?.setAttribute('aria-expanded', 'false');
+    document.getElementById('btn-mob-sb-vault')?.setAttribute('aria-expanded', 'false');
+  }
+
   function closeMobileSidebar() {
+    closeMobSbPopovers();
     document.getElementById('app-ribbon')?.classList.remove('open');
     document.getElementById('vault-sidebar')?.classList.remove('open');
     document.getElementById('inspector-panel')?.classList.remove('mobile-show');
@@ -281,9 +300,68 @@ window.ObsApp = (() => {
 
   function openMobileSidebar() {
     closeMobileOverlays();
+    closeMobSbPopovers();
     document.getElementById('app-ribbon')?.classList.add('open');
     document.getElementById('vault-sidebar')?.classList.add('open');
     document.getElementById('sidebar-backdrop')?.classList.remove('hidden');
+    syncMobSbUi();
+  }
+
+  function syncMobSbUi() {
+    const metaMap = {
+      files: { ico: 'folder', lbl: 'Файлы' },
+      search: { ico: 'search', lbl: 'Поиск' },
+      tags: { ico: 'hash', lbl: 'Теги' },
+      now: { ico: 'clock', lbl: 'Свободны' },
+      bookmarks: { ico: 'bookmark', lbl: 'Закладки' }
+    };
+    const info = metaMap[mobSbPanel] || metaMap.files;
+    const icoEl = document.getElementById('mob-sb-cur-ico');
+    const lblEl = document.getElementById('mob-sb-cur-lbl');
+    if (icoEl) icoEl.innerHTML = window.ObsIcons.svg(info.ico, 18);
+    if (lblEl) lblEl.textContent = info.lbl;
+    document.querySelectorAll('#mob-sb-switcher-menu .mob-sb-chip[data-mob-panel]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.mobPanel === mobSbPanel);
+    });
+    const curView = document.body.dataset.view || 'notes';
+    document.querySelectorAll('#mob-sb-switcher-menu .mob-sb-view-chip[data-mob-view]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.mobView === curView);
+    });
+    document.querySelectorAll('#mob-sb-more-menu .mob-sb-sort-item[data-mob-sort]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.mobSort === fileSortMode);
+    });
+  }
+
+  function setMobSbPanel(panelName) {
+    mobSbPanel = panelName;
+    const sb = document.getElementById('vault-sidebar');
+    document.querySelectorAll('.side-panel').forEach((p) => p.classList.remove('active'));
+    document.querySelectorAll('.subtab-btn').forEach((x) => x.classList.remove('active'));
+    document.getElementById('btn-bookmarks-toggle')?.classList.remove('active');
+    if (panelName === 'search') {
+      sb?.classList.add('is-search-mode');
+      document.getElementById('side-panel-files')?.classList.add('active');
+      document.querySelector('.subtab-btn[data-side-tab="files"]')?.classList.add('active');
+      const inp = document.getElementById('sidebar-search-input');
+      if (inp) {
+        runSidebarSearch(inp.value);
+        setTimeout(() => inp.focus(), 60);
+      }
+    } else if (panelName === 'bookmarks') {
+      sb?.classList.remove('is-search-mode');
+      document.getElementById('btn-bookmarks-toggle')?.classList.add('active');
+      document.getElementById('side-panel-bookmarks')?.classList.add('active');
+      renderBookmarksList();
+    } else {
+      sb?.classList.remove('is-search-mode');
+      document.getElementById(`side-panel-${panelName}`)?.classList.add('active');
+      document.querySelector(`.subtab-btn[data-side-tab="${panelName}"]`)?.classList.add('active');
+      if (panelName === 'files') {
+        const inp = document.getElementById('sidebar-search-input');
+        if (inp) runSidebarSearch(inp.value);
+      }
+    }
+    syncMobSbUi();
   }
 
   async function reloadAll() {
@@ -389,7 +467,9 @@ window.ObsApp = (() => {
       const parts = m.path.split('/');
       const dirPath = parts.slice(0, -1).join('/');
       const curr = dirPath ? ensureDir(dirPath) : root;
-      curr.files.push({ name: parts[parts.length - 1], path: m.path, title: m.title });
+      const rawTs = m.updated_at ?? m.client_updated_at ?? m.modified ?? 0;
+      const updatedAt = typeof rawTs === 'number' ? rawTs : (Date.parse(rawTs) || 0);
+      curr.files.push({ name: parts[parts.length - 1], path: m.path, title: m.title, updatedAt });
     }
     return root;
   }
@@ -411,7 +491,11 @@ window.ObsApp = (() => {
 
     const renderNode = (node) => {
       const parts = [];
-      const sortedDirs = Array.from(node.dirs.values()).sort((a, b) => a.name.localeCompare(b.name));
+      const cmpDir = (a, b) =>
+        fileSortMode === 'name-desc'
+          ? b.name.localeCompare(a.name, 'ru')
+          : a.name.localeCompare(b.name, 'ru');
+      const sortedDirs = Array.from(node.dirs.values()).sort(cmpDir);
       for (const d of sortedDirs) {
         const isCollapsed = collapsedFolders.has(d.path);
         const isEmpty = d.dirs.size === 0 && d.files.length === 0;
@@ -432,7 +516,13 @@ window.ObsApp = (() => {
           </div>
         `);
       }
-      const sortedFiles = [...node.files].sort((a, b) => a.name.localeCompare(b.name));
+      const cmpFile = (a, b) => {
+        if (fileSortMode === 'name-desc') return b.name.localeCompare(a.name, 'ru');
+        if (fileSortMode === 'updated-desc') return (b.updatedAt - a.updatedAt) || a.name.localeCompare(b.name, 'ru');
+        if (fileSortMode === 'updated-asc') return (a.updatedAt - b.updatedAt) || a.name.localeCompare(b.name, 'ru');
+        return a.name.localeCompare(b.name, 'ru');
+      };
+      const sortedFiles = [...node.files].sort(cmpFile);
       for (const f of sortedFiles) parts.push(renderFileRow(f));
       return parts.join('');
     };
@@ -792,8 +882,13 @@ window.ObsApp = (() => {
     const box = document.getElementById('search-results-box');
     if (!box) return;
     if (!query.trim() && !tagFilter) {
-      box.classList.add('hidden');
-      box.innerHTML = '';
+      if (document.getElementById('vault-sidebar')?.classList.contains('is-search-mode')) {
+        box.classList.remove('hidden');
+        box.innerHTML = '<div class="muted" style="padding:10px 4px;">Введите запрос для поиска…</div>';
+      } else {
+        box.classList.add('hidden');
+        box.innerHTML = '';
+      }
       return;
     }
 
@@ -838,8 +933,12 @@ window.ObsApp = (() => {
   function searchByTag(tag) {
     const inp = document.getElementById('sidebar-search-input');
     if (inp) inp.value = `tag:${tag}`;
-    document.querySelector('.subtab-btn[data-side-tab="files"]')?.click();
-    openMobileSidebar();
+    if (window.innerWidth <= 860) {
+      setMobSbPanel('search');
+      openMobileSidebar();
+    } else {
+      document.querySelector('.subtab-btn[data-side-tab="files"]')?.click();
+    }
     runSidebarSearch('', tag);
   }
 
@@ -993,12 +1092,121 @@ window.ObsApp = (() => {
       if (row) {
         openNote(row.dataset.bookmarkOpen);
         switchView('notes');
+        closeMobileSidebar();
       }
     });
 
     document.getElementById('btn-open-sidebar')?.addEventListener('click', openMobileSidebar);
     document.getElementById('btn-close-sidebar')?.addEventListener('click', closeMobileSidebar);
     document.getElementById('sidebar-backdrop')?.addEventListener('click', closeMobileSidebar);
+
+    // Mobile Drawer Floating Dock, Switcher Pills, Overflow Menu & Vault Header Menu
+    const toggleMobSbMenu = (menuId, btnId) => {
+      const target = document.getElementById(menuId);
+      const willOpen = target?.classList.contains('hidden');
+      closeMobSbPopovers();
+      if (willOpen && target) {
+        syncMobSbUi();
+        target.classList.remove('hidden');
+        document.getElementById('mob-sb-scrim')?.classList.remove('hidden');
+        document.getElementById(btnId)?.setAttribute('aria-expanded', 'true');
+      }
+    };
+    document.getElementById('mob-sb-scrim')?.addEventListener('click', closeMobSbPopovers);
+    document.getElementById('btn-mob-sb-switcher')?.addEventListener('click', () => {
+      toggleMobSbMenu('mob-sb-switcher-menu', 'btn-mob-sb-switcher');
+    });
+    document.getElementById('btn-mob-sb-more')?.addEventListener('click', () => {
+      toggleMobSbMenu('mob-sb-more-menu', 'btn-mob-sb-more');
+    });
+    document.getElementById('btn-mob-sb-vault')?.addEventListener('click', () => {
+      toggleMobSbMenu('mob-sb-vault-menu', 'btn-mob-sb-vault');
+    });
+    document.getElementById('btn-mob-sb-settings')?.addEventListener('click', () => {
+      closeMobileSidebar();
+      openSettingsModal();
+    });
+    document.getElementById('mob-sb-switcher-menu')?.addEventListener('click', (e) => {
+      const viewBtn = e.target.closest('[data-mob-view]');
+      if (viewBtn) {
+        closeMobSbPopovers();
+        switchView(viewBtn.dataset.mobView);
+        closeMobileSidebar();
+        return;
+      }
+      const panelBtn = e.target.closest('[data-mob-panel]');
+      if (panelBtn) {
+        closeMobSbPopovers();
+        setMobSbPanel(panelBtn.dataset.mobPanel);
+      }
+    });
+    document.getElementById('mob-sb-more-menu')?.addEventListener('click', (e) => {
+      const sortBtn = e.target.closest('[data-mob-sort]');
+      if (sortBtn) {
+        fileSortMode = sortBtn.dataset.mobSort;
+        localStorage.setItem('obs_file_sort', fileSortMode);
+        renderTreeFromMeta();
+        syncMobSbUi();
+        closeMobSbPopovers();
+        showToast(`Сортировка: ${SORT_LABELS[fileSortMode] || fileSortMode}`);
+        return;
+      }
+      const actBtn = e.target.closest('[data-mob-sb-act]');
+      if (!actBtn) return;
+      const act = actBtn.dataset.mobSbAct;
+      closeMobSbPopovers();
+      if (act === 'new-note') {
+        promptNewNote();
+        closeMobileSidebar();
+      } else if (act === 'new-folder') {
+        createSubfolder('');
+      } else if (act === 'daily') {
+        document.getElementById('btn-daily-ribbon')?.click();
+        closeMobileSidebar();
+      } else if (act === 'expand-all') {
+        collapsedFolders.clear();
+        localStorage.setItem('obs_collapsed_folders', '[]');
+        renderTreeFromMeta();
+      } else if (act === 'collapse-all') {
+        const allFolders = Array.from(getAllKnownFolderPaths());
+        allFolders.forEach((f) => collapsedFolders.add(f));
+        localStorage.setItem('obs_collapsed_folders', JSON.stringify(Array.from(collapsedFolders)));
+        renderTreeFromMeta();
+      } else if (act === 'close') {
+        closeMobileSidebar();
+      }
+    });
+    document.getElementById('mob-sb-vault-menu')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-mob-vault-act]');
+      if (!btn) return;
+      const act = btn.dataset.mobVaultAct;
+      closeMobSbPopovers();
+      if (act === 'theme') document.getElementById('btn-theme-toggle')?.click();
+      else if (act === 'trash') { closeMobileSidebar(); document.getElementById('btn-open-trash')?.click(); }
+      else if (act === 'shortcuts') { closeMobileSidebar(); document.getElementById('btn-open-shortcuts')?.click(); }
+      else if (act === 'settings') { closeMobileSidebar(); openSettingsModal(); }
+    });
+    // Mirror desktop pending badge & connection dot to mobile drawer controls
+    const mirrorConnAndBadge = () => {
+      const srcDot = document.getElementById('conn-pill');
+      const dstDot = document.getElementById('mob-sb-conn-pill');
+      if (srcDot && dstDot) dstDot.className = srcDot.className;
+      const srcBadge = document.getElementById('pending-badge');
+      const dstBadge = document.getElementById('mob-sb-pending-badge');
+      if (srcBadge && dstBadge) {
+        dstBadge.textContent = srcBadge.textContent;
+        dstBadge.classList.toggle('hidden', srcBadge.classList.contains('hidden'));
+      }
+    };
+    mirrorConnAndBadge();
+    if (window.MutationObserver) {
+      const mo = new MutationObserver(mirrorConnAndBadge);
+      const cp = document.getElementById('conn-pill');
+      const pb = document.getElementById('pending-badge');
+      if (cp) mo.observe(cp, { attributes: true, attributeFilter: ['class'] });
+      if (pb) mo.observe(pb, { attributes: true, childList: true, characterData: true, subtree: true });
+    }
+    syncMobSbUi();
 
     const toggleDesktopSidebar = () => {
       const sb = document.getElementById('vault-sidebar');
@@ -1916,6 +2124,7 @@ window.ObsApp = (() => {
           return;
         }
         closeAllPopovers();
+        closeMobSbPopovers();
         closeMobileOverlays();
         return;
       }

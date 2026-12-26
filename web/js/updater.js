@@ -1,5 +1,5 @@
 window.ObsUpdater = (() => {
-  const APP_VERSION = '2.8.0';
+  const APP_VERSION = '2.9.0';
   const REPO = 'dffdgdg/tempo';
   const AUTO_KEY = 'obs_auto_check_updates';
   const LAST_CHECK_KEY = 'obs_last_update_check';

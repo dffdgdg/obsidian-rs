@@ -38,6 +38,22 @@
 
     <!-- Left File Explorer Sidebar -->
     <aside id="vault-sidebar" class="sidebar" aria-label="Файлы и панели">
+      <!-- Mobile Drawer Top Header (Obsidian Android style) -->
+      <div class="mob-sb-header mobile-only">
+        <button type="button" class="mob-sb-vault-btn" id="btn-mob-sb-vault" aria-haspopup="menu" aria-expanded="false">
+          <span id="mob-sb-conn-pill" class="conn-pill-dot online" aria-hidden="true"></span>
+          <span class="mob-sb-vault-name">Tempo</span>
+          <span data-icon="chevronsUpDown" data-icon-size="14"></span>
+        </button>
+        <div id="mob-sb-vault-menu" class="mob-sb-popover mob-sb-vault-menu hidden" role="menu">
+          <button type="button" data-mob-vault-act="theme"><span data-icon="moon" data-icon-size="16"></span><span>Сменить тему</span></button>
+          <button type="button" data-mob-vault-act="trash"><span data-icon="trash" data-icon-size="16"></span><span>Корзина</span></button>
+          <button type="button" data-mob-vault-act="shortcuts"><span data-icon="helpCircle" data-icon-size="16"></span><span>Горячие клавиши</span></button>
+          <div class="ctx-sep"></div>
+          <button type="button" data-mob-vault-act="settings"><span data-icon="settings" data-icon-size="16"></span><span>Настройки</span></button>
+        </div>
+      </div>
+
       <div class="sidebar-header">
         <div class="sidebar-nav-icons" role="tablist" aria-label="Навигация">
           <button type="button" class="icon-btn nav-item active" data-view="notes" title="Заметки" aria-label="Заметки">
@@ -83,6 +99,7 @@
 
       <div id="side-panel-files" class="side-panel active">
         <div class="sidebar-filter">
+          <span class="mob-sb-search-ico mobile-only" data-icon="search" data-icon-size="17"></span>
           <input id="sidebar-search-input" type="search" placeholder="Фильтр файлов и #тегов…" autocomplete="off" />
         </div>
         <div id="search-results-box" class="search-results hidden"></div>
@@ -120,6 +137,58 @@
           </button>
         </div>
       </div>
+      <!-- Mobile Drawer Popover Scrim, Switcher Pills, Overflow Menu & Floating Bottom Dock -->
+      <div id="mob-sb-scrim" class="mob-sb-scrim hidden mobile-only"></div>
+
+      <div id="mob-sb-switcher-menu" class="mob-sb-switcher-menu hidden mobile-only" role="menu" aria-label="Переключить раздел">
+        <div class="mob-sb-views-grid">
+          <button type="button" class="mob-sb-view-chip" data-mob-view="today"><span data-icon="checkSquare" data-icon-size="15"></span><span>Сегодня</span></button>
+          <button type="button" class="mob-sb-view-chip" data-mob-view="calendar"><span data-icon="calendar" data-icon-size="15"></span><span>Календарь</span></button>
+          <button type="button" class="mob-sb-view-chip" data-mob-view="database"><span data-icon="kanban" data-icon-size="15"></span><span>База</span></button>
+          <button type="button" class="mob-sb-view-chip" data-mob-view="graph"><span data-icon="network" data-icon-size="15"></span><span>Граф</span></button>
+          <button type="button" class="mob-sb-view-chip" data-mob-view="canvas"><span data-icon="penTool" data-icon-size="15"></span><span>Холст</span></button>
+        </div>
+        <button type="button" class="mob-sb-chip" data-mob-panel="bookmarks"><span data-icon="bookmark" data-icon-size="17"></span><span>Закладки</span></button>
+        <button type="button" class="mob-sb-chip" data-mob-panel="now"><span data-icon="clock" data-icon-size="17"></span><span>Свободны</span></button>
+        <button type="button" class="mob-sb-chip" data-mob-panel="tags"><span data-icon="hash" data-icon-size="17"></span><span>Теги</span></button>
+        <button type="button" class="mob-sb-chip" data-mob-panel="search"><span data-icon="search" data-icon-size="17"></span><span>Поиск</span></button>
+        <button type="button" class="mob-sb-chip active" data-mob-panel="files"><span data-icon="folder" data-icon-size="17"></span><span>Файлы</span></button>
+      </div>
+
+      <div id="mob-sb-more-menu" class="mob-sb-popover mob-sb-more-menu hidden mobile-only" role="menu" aria-label="Действия меню">
+        <button type="button" data-mob-sb-act="new-note"><span data-icon="filePlus" data-icon-size="16"></span><span>Новая заметка</span></button>
+        <button type="button" data-mob-sb-act="new-folder"><span data-icon="folderPlus" data-icon-size="16"></span><span>Новая папка</span></button>
+        <button type="button" data-mob-sb-act="daily"><span data-icon="sun" data-icon-size="16"></span><span>Заметка дня</span></button>
+        <div class="ctx-sep"></div>
+        <div class="mob-sb-menu-label">Сортировка</div>
+        <button type="button" class="mob-sb-sort-item" data-mob-sort="name-asc"><span>Имя (А → Я)</span><span class="mob-sb-check" data-icon="check" data-icon-size="15"></span></button>
+        <button type="button" class="mob-sb-sort-item" data-mob-sort="name-desc"><span>Имя (Я → А)</span><span class="mob-sb-check" data-icon="check" data-icon-size="15"></span></button>
+        <button type="button" class="mob-sb-sort-item" data-mob-sort="updated-desc"><span>Сначала новые</span><span class="mob-sb-check" data-icon="check" data-icon-size="15"></span></button>
+        <button type="button" class="mob-sb-sort-item" data-mob-sort="updated-asc"><span>Сначала старые</span><span class="mob-sb-check" data-icon="check" data-icon-size="15"></span></button>
+        <div class="ctx-sep"></div>
+        <button type="button" data-mob-sb-act="expand-all"><span data-icon="chevronsUpDown" data-icon-size="16"></span><span>Развернуть все папки</span></button>
+        <button type="button" data-mob-sb-act="collapse-all"><span data-icon="minus" data-icon-size="16"></span><span>Свернуть все папки</span></button>
+        <div class="ctx-sep"></div>
+        <button type="button" data-mob-sb-act="close"><span data-icon="x" data-icon-size="16"></span><span>Закрыть меню</span></button>
+      </div>
+
+      <div class="mob-sb-dock mobile-only" aria-label="Панель навигации">
+        <div class="mob-sb-pill-group">
+          <button type="button" class="mob-sb-switcher-btn" id="btn-mob-sb-switcher" aria-haspopup="menu" aria-expanded="false">
+            <span id="mob-sb-cur-ico" data-icon="folder" data-icon-size="18"></span>
+            <span id="mob-sb-cur-lbl">Файлы</span>
+            <span data-icon="chevronsUpDown" data-icon-size="14"></span>
+          </button>
+          <button type="button" class="mob-sb-more-btn" id="btn-mob-sb-more" title="Действия и сортировка" aria-label="Действия и сортировка" aria-haspopup="menu" aria-expanded="false">
+            <span data-icon="moreHorizontal" data-icon-size="20"></span>
+          </button>
+        </div>
+        <button type="button" class="mob-sb-settings-btn" id="btn-mob-sb-settings" title="Настройки" aria-label="Настройки">
+          <span data-icon="settings" data-icon-size="20"></span>
+          <span id="mob-sb-pending-badge" class="badge-dot hidden">0</span>
+        </button>
+      </div>
+
       <!-- Hidden anchors kept for existing handlers -->
       <button type="button" class="hidden" id="btn-open-trash" aria-hidden="true"></button>
       <button type="button" class="hidden" id="btn-theme-toggle" aria-hidden="true"><span class="ico" data-icon="moon" data-icon-size="14"></span></button>
@@ -903,7 +972,7 @@
               <div class="settings-card" id="upd-card">
                 <div class="setting-row">
                   <div class="setting-info">
-                    <div class="setting-name">Версия <span id="upd-current-version">v2.8.0</span></div>
+                    <div class="setting-name">Версия <span id="upd-current-version">v2.9.0</span></div>
                     <div class="setting-desc" id="upd-status-box">Новые сборки проверяются через GitHub Releases</div>
                     <a href="https://github.com/dffdgdg/tempo/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer" class="setting-link">Список изменений</a>
                   </div>
