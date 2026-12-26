@@ -1,11 +1,11 @@
 {
-  "name": "Obsidian RS — Заметки и Календарь друзей",
-  "short_name": "Obsidian RS",
-  "description": "Локальные Markdown-заметки в стиле Obsidian, граф связей и календарь занятости друзей с оффлайн-режимом",
+  "name": "Tempo — Заметки, задачи и общее время",
+  "short_name": "Tempo",
+  "description": "Личный воркспейс: заметки, задачи и календарь занятости друзей с оффлайн-режимом и синхронизацией",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#111218",
-  "theme_color": "#7c3aed",
+  "background_color": "#000000",
+  "theme_color": "#000000",
   "orientation": "any",
   "icons": [
     {

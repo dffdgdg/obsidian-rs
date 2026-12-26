@@ -2020,7 +2020,7 @@ window.ObsCalendar = (() => {
     const lines = [
       'BEGIN:VCALENDAR',
       'VERSION:2.0',
-      'PRODID:-//Obsidian RS//PWA//RU',
+      'PRODID:-//Tempo//PWA//RU',
       `X-WR-CALNAME:${friend.name}`
     ];
     for (let i = 0; i < 60; i++) {

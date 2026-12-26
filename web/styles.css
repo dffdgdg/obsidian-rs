@@ -10,9 +10,9 @@
   --text: #d1d1d1;
   --text-secondary: #999999;
   --text-muted: #6f6f6f;
-  --accent: #8b6cf6;
-  --accent-strong: #7c5ce6;
-  --accent-soft: rgba(139, 108, 246, 0.16);
+  --accent: #2dd4bf;
+  --accent-strong: #0d9488;
+  --accent-soft: rgba(45, 212, 191, 0.14);
   --green: #4ade80;
   --green-soft: rgba(74, 222, 128, 0.12);
   --red: #f87171;
@@ -47,9 +47,9 @@
   --text: #16161a;
   --text-secondary: #494954;
   --text-muted: #71717d;
-  --accent: #4e5bd4;
-  --accent-strong: #434fc4;
-  --accent-soft: rgba(78, 91, 212, 0.1);
+  --accent: #0f766e;
+  --accent-strong: #0d9488;
+  --accent-soft: rgba(13, 148, 136, 0.11);
   --green: #059669;
   --green-soft: rgba(5, 150, 105, 0.1);
   --red: #dc2626;
@@ -156,15 +156,26 @@ body.resizing-sidebar .sidebar { transition: none !important; }
   justify-content: space-between;
   height: 37px;
   padding: 0 8px;
+  border-bottom: 1px solid var(--border);
   flex-shrink: 0;
 }
-.sidebar-actions-left, .sidebar-actions { display: flex; align-items: center; gap: 2px; }
-.sidebar-nav {
+.sidebar-nav-icons, .sidebar-actions { display: flex; align-items: center; gap: 2px; }
+.sidebar-nav-icons .nav-item { position: relative; width: 28px; height: 28px; padding: 0; gap: 0; justify-content: center; flex-shrink: 0; color: var(--text-muted); }
+.sidebar-nav-icons .nav-item.active { background: var(--bg-active); color: var(--accent); }
+.sidebar-nav-icons .nav-item.active::before { display: none; }
+.sidebar-action-row {
   display: flex;
-  flex-direction: column;
-  gap: 1px;
-  padding: 6px 8px 0;
+  align-items: center;
+  gap: 2px;
+  height: 34px;
+  padding: 0 8px;
   flex-shrink: 0;
+}
+.sidebar-vault-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  letter-spacing: -0.01em;
 }
 .nav-item {
   position: relative;
@@ -2259,9 +2270,9 @@ body.tauri-app .sidebar-header { height: 37px; border-bottom: 1px solid var(--bo
     --text: #f0f0f2;
     --text-secondary: #a8a8b3;
     --text-muted: #787882;
-    --accent: #a78bfa;
-    --accent-strong: #8b5cf6;
-    --accent-soft: rgba(139, 92, 246, 0.18);
+    --accent: #2dd4bf;
+    --accent-strong: #0d9488;
+    --accent-soft: rgba(45, 212, 191, 0.16);
     --shadow: 0 12px 32px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(255, 255, 255, 0.08);
     --shadow-sm: 0 4px 14px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.08);
   }
@@ -2482,12 +2493,12 @@ body.tauri-app .sidebar-header { height: 37px; border-bottom: 1px solid var(--bo
     height: 52px;
     border: none;
     border-radius: 16px;
-    background: #8b5cf6;
+    background: var(--accent-strong);
     color: #fff;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    box-shadow: 0 8px 24px rgba(139, 92, 246, 0.35), 0 2px 6px rgba(0, 0, 0, 0.45);
+    box-shadow: 0 8px 24px rgba(13, 148, 136, 0.36), 0 2px 6px rgba(0, 0, 0, 0.45);
     cursor: pointer;
     touch-action: manipulation;
   }

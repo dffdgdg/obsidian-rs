@@ -1,11 +1,11 @@
 <div align="center">
 
-# Obsidian RS
+# Tempo
 
-**Markdown-заметки в стиле Obsidian + Notion и умный календарь занятости друзей — на ПК и телефоне, оффлайн или в облаке без своего сервера.**
+**Личный воркспейс: заметки, задачи и общее время с друзьями — на ПК и телефоне, оффлайн или в облаке без своего сервера.**
 
 [![Rust](https://img.shields.io/badge/Rust-Axum%20%2B%20Tokio-orange?logo=rust)](Cargo.toml)
-[![PWA](https://img.shields.io/badge/PWA-Offline%20First-7c3aed)](web/manifest.json)
+[![PWA](https://img.shields.io/badge/PWA-Offline%20First-0d9488)](web/manifest.json)
 [![Sync](https://img.shields.io/badge/Sync-Google%20Drive%20%7C%20GitHub%20%7C%20Git-22c55e)](docs/GOOGLE_DRIVE_SETUP.md)
 [![Tunnel](https://img.shields.io/badge/Share-Cloudflare%20Tunnel-f59e0b)](docs/USER_GUIDE.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -14,7 +14,7 @@
 
 ---
 
-**Obsidian RS** объединяет совместимые `.md`-заметки с графом связей, Notion-редактор с Канбаном и планировщик времени, который понимает рабочие смены ваших друзей (`2/2`, `5/2`, `1/3`, ночные смены, подработки и разные часовые пояса) и помогает находить общие свободные окна для встреч.
+**Tempo** (ранее Obsidian RS) объединяет личные `.md`-заметки, блочный редактор с Канбаном и планировщик времени, который понимает рабочие смены ваших друзей (`2/2`, `5/2`, `1/3`, ночные смены, подработки и разные часовые пояса) и помогает находить общие свободные окна для встреч.
 
 Приложение работает в **двух режимах** — выбирайте удобный:
 1. **Облачный Serverless PWA (без ПК-сервера, 0 ₽):** размещаете папку `web/` на **GitHub Pages** или **Cloudflare Pages**, а данные синхронизируются в ваш **Google Диск** (папка `ObsidianRS`) или приватный GitHub-репозиторий. Работает и при полностью выключенном компьютере.

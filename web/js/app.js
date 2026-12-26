@@ -113,7 +113,7 @@ window.ObsApp = (() => {
       mobTitle.textContent =
         viewName === 'notes'
           ? window.ObsEditor?.getCurrentDoc?.()?.meta?.title || VIEW_TITLES.notes
-          : VIEW_TITLES[viewName] || 'Obsidian RS';
+          : VIEW_TITLES[viewName] || 'Tempo';
     }
 
     if (viewName === 'graph') window.ObsGraph.loadAndRender();
@@ -1496,7 +1496,7 @@ window.ObsApp = (() => {
       `date: ${today}`,
       '---',
       '',
-      '# Добро пожаловать в Obsidian RS',
+      '# Добро пожаловать в Tempo',
       '',
       'Вы работаете в автономном облачном режиме (без сервера на ПК). Все заметки и графики друзей сохраняются локально в браузере и синхронизируются с вашим **Google Диском**.',
       '',

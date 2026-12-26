@@ -1,5 +1,5 @@
 window.ObsUpdater = (() => {
-  const APP_VERSION = '1.2.1';
+  const APP_VERSION = '2.0.0';
   const REPO = 'dffdgdg/obsidian-rs';
   const AUTO_KEY = 'obs_auto_check_updates';
   const LAST_CHECK_KEY = 'obs_last_update_check';
@@ -16,8 +16,8 @@ window.ObsUpdater = (() => {
   }
 
   function platformLabel(p) {
-    if (p === 'desktop') return 'Windows (Tauri)';
-    if (p === 'android') return 'Android (APK)';
+    if (p === 'desktop') return 'Windows';
+    if (p === 'android') return 'Android';
     return 'Web / PWA';
   }
 

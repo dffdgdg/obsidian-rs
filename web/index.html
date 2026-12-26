@@ -6,25 +6,31 @@
   <meta name="theme-color" content="#000000" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>Obsidian RS — Заметки и Календарь</title>
+  <title>Tempo — Заметки, задачи и общее время</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body data-view="notes">
   <div id="app" class="app-shell">
-    <!-- Unified Left Sidebar (Linear / Notion style) -->
+    <!-- Unified Left Sidebar (Tempo compact icon-header layout) -->
     <aside id="vault-sidebar" class="sidebar" aria-label="Навигация">
       <div class="sidebar-header">
-        <div class="sidebar-actions-left">
-          <button type="button" class="icon-btn" id="btn-quick-switcher" title="Поиск и команды (Ctrl+K)" aria-label="Поиск и команды">
+        <div class="sidebar-nav-icons" role="tablist" aria-label="Разделы">
+          <button type="button" class="icon-btn nav-item active" data-view="notes" title="Заметки" aria-label="Заметки">
+            <span data-icon="folder" data-icon-size="16"></span>
+          </button>
+          <button type="button" class="icon-btn" id="btn-quick-switcher" title="Поиск и команды (Ctrl+K)" aria-label="Поиск">
             <span data-icon="search" data-icon-size="15"></span>
           </button>
-          <button type="button" class="icon-btn" id="btn-new-note" title="Новая заметка (Ctrl+N)" aria-label="Новая заметка">
-            <span data-icon="filePlus" data-icon-size="15"></span>
+          <button type="button" class="icon-btn nav-item" data-view="calendar" title="Календарь и графики друзей" aria-label="Календарь">
+            <span data-icon="calendar" data-icon-size="15"></span>
           </button>
-          <button type="button" class="icon-btn" id="btn-new-folder" title="Новая папка" aria-label="Новая папка">
-            <span data-icon="folderPlus" data-icon-size="15"></span>
+          <button type="button" class="icon-btn nav-item" data-view="database" title="База и Канбан" aria-label="База и Канбан">
+            <span data-icon="kanban" data-icon-size="15"></span>
+          </button>
+          <button type="button" class="icon-btn nav-item" data-view="graph" title="Граф связей" aria-label="Граф связей">
+            <span data-icon="network" data-icon-size="15"></span>
           </button>
         </div>
         <div class="sidebar-actions">
@@ -37,25 +43,20 @@
         </div>
       </div>
 
-      <nav class="sidebar-nav" aria-label="Разделы">
-        <button type="button" class="nav-item active" data-view="notes">
-          <span data-icon="fileText" data-icon-size="15"></span><span>Заметки</span>
+      <div class="sidebar-action-row" aria-label="Действия">
+        <button type="button" class="icon-btn" id="btn-new-note" title="Новая заметка (Ctrl+N)" aria-label="Новая заметка">
+          <span data-icon="filePlus" data-icon-size="15"></span>
         </button>
-        <button type="button" class="nav-item" id="btn-daily-ribbon">
-          <span data-icon="sun" data-icon-size="15"></span><span>Сегодня</span>
+        <button type="button" class="icon-btn" id="btn-new-folder" title="Новая папка" aria-label="Новая папка">
+          <span data-icon="folderPlus" data-icon-size="15"></span>
         </button>
-        <button type="button" class="nav-item" data-view="calendar">
-          <span data-icon="calendar" data-icon-size="15"></span><span>Календарь</span>
+        <button type="button" class="icon-btn" id="btn-daily-ribbon" title="Заметка дня (Сегодня)" aria-label="Заметка дня">
+          <span data-icon="sun" data-icon-size="15"></span>
         </button>
-        <button type="button" class="nav-item" data-view="database">
-          <span data-icon="kanban" data-icon-size="15"></span><span>База и Канбан</span>
+        <button type="button" class="icon-btn" id="btn-toggle-folders" title="Свернуть или развернуть все папки" aria-label="Свернуть или развернуть папки">
+          <span data-icon="chevronsUpDown" data-icon-size="14"></span>
         </button>
-        <button type="button" class="nav-item" data-view="graph">
-          <span data-icon="network" data-icon-size="15"></span><span>Граф связей</span>
-        </button>
-      </nav>
-
-      <div class="sidebar-sep"></div>
+      </div>
 
       <div class="sidebar-tabs">
         <button class="subtab-btn active" data-side-tab="files">Файлы</button>
@@ -66,9 +67,6 @@
       <div id="side-panel-files" class="side-panel active">
         <div class="sidebar-filter">
           <input id="sidebar-search-input" type="search" placeholder="Фильтр файлов и #тегов…" autocomplete="off" />
-          <button type="button" class="icon-btn" id="btn-toggle-folders" title="Свернуть или развернуть все папки" aria-label="Свернуть или развернуть папки">
-            <span data-icon="chevronsUpDown" data-icon-size="14"></span>
-          </button>
         </div>
         <div id="search-results-box" class="search-results hidden"></div>
         <div id="file-tree" class="file-tree"></div>
@@ -84,21 +82,22 @@
 
       <div class="sidebar-footer">
         <div class="sidebar-footer-left">
-          <button type="button" class="icon-btn sidebar-settings-ico" data-view="sync" id="btn-open-settings" title="Настройки и синхронизация" aria-label="Настройки">
-            <span data-icon="settings" data-icon-size="16"></span>
-            <span id="pending-badge" class="badge-dot hidden">0</span>
-          </button>
           <span id="conn-pill" class="conn-pill-dot online" title="Статус подключения"></span>
+          <span class="sidebar-vault-name">Tempo</span>
         </div>
         <div class="sidebar-footer-actions">
-          <button type="button" class="icon-btn" id="btn-theme-toggle" title="Сменить тему" aria-label="Сменить тему">
-            <span class="ico" data-icon="moon" data-icon-size="14"></span>
+          <button type="button" class="icon-btn" id="btn-open-shortcuts" title="Справка и горячие клавиши" aria-label="Помощь">
+            <span data-icon="helpCircle" data-icon-size="15"></span>
+          </button>
+          <button type="button" class="icon-btn sidebar-settings-ico" data-view="sync" id="btn-open-settings" title="Настройки и синхронизация" aria-label="Настройки">
+            <span data-icon="settings" data-icon-size="15"></span>
+            <span id="pending-badge" class="badge-dot hidden">0</span>
           </button>
         </div>
       </div>
-      <!-- Keep hidden anchors for existing modal shortcuts compatibility -->
+      <!-- Hidden anchors kept for existing handlers -->
       <button type="button" class="hidden" id="btn-open-trash" aria-hidden="true"></button>
-      <button type="button" class="hidden" id="btn-open-shortcuts" aria-hidden="true"></button>
+      <button type="button" class="hidden" id="btn-theme-toggle" aria-hidden="true"><span class="ico" data-icon="moon" data-icon-size="14"></span></button>
     </aside>
 
     <div id="sidebar-resizer" class="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="Изменить ширину левой панели" title="Перетащите для изменения ширины (двойной клик — сброс)"></div>
@@ -118,7 +117,7 @@
         <button type="button" class="icon-btn mob-hdr-btn" id="btn-open-sidebar" title="Меню и файлы" aria-label="Меню и файлы">
           <span data-icon="panelLeft" data-icon-size="20"></span>
         </button>
-        <div class="mobile-title" id="mobile-header-title">Obsidian RS</div>
+        <div class="mobile-title" id="mobile-header-title">Tempo</div>
         <div class="mobile-top-actions">
           <button type="button" id="mobile-voice-rec-pill" class="voice-rec-pill hidden" title="Остановить запись">
             <span class="rec-dot"></span>
@@ -202,7 +201,7 @@
         <div id="note-empty-state" class="empty-state hidden">
           <div class="empty-card">
             <div class="empty-ico" data-icon="sparkles" data-icon-size="32"></div>
-            <h2>Добро пожаловать в Obsidian RS</h2>
+            <h2>Добро пожаловать в Tempo</h2>
             <p>Выберите заметку слева, создайте новую или откройте сегодняшнюю заметку.</p>
             <div class="empty-actions">
               <button class="btn primary" id="btn-empty-new"><span data-icon="filePlus" data-icon-size="15"></span> Новая заметка</button>
@@ -687,7 +686,7 @@
               <div class="settings-card" id="upd-card">
                 <div class="setting-row">
                   <div class="setting-info">
-                    <div class="setting-name">Версия <span id="upd-current-version">v1.2.1</span></div>
+                    <div class="setting-name">Версия <span id="upd-current-version">v2.0.0</span></div>
                     <div class="setting-desc" id="upd-status-box">Новые сборки проверяются через GitHub Releases</div>
                     <a href="https://github.com/dffdgdg/obsidian-rs/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer" class="setting-link">Список изменений</a>
                   </div>
@@ -1397,7 +1396,7 @@
   <div id="modal-pin-login" class="modal hidden">
     <div class="modal-dialog compact">
       <div class="modal-header">
-        <h3>Доступ к Obsidian RS</h3>
+        <h3>Доступ к Tempo</h3>
         <button class="icon-btn" id="btn-close-pin-modal"><span data-icon="x" data-icon-size="16"></span></button>
       </div>
       <div class="modal-body">

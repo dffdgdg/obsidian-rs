@@ -530,7 +530,7 @@ window.ObsSync = (() => {
         return;
       }
 
-      const commitMsg = `Sync Obsidian RS (${notes.length} notes, ${friends.length} friends${uploadedBlobs.length + extraAssets ? `, +${uploadedBlobs.length + extraAssets} media` : ''}${deleteCandidates.size ? `, -${deleteCandidates.size} del` : ''})`;
+      const commitMsg = `Sync Tempo (${notes.length} notes, ${friends.length} friends${uploadedBlobs.length + extraAssets ? `, +${uploadedBlobs.length + extraAssets} media` : ''}${deleteCandidates.size ? `, -${deleteCandidates.size} del` : ''})`;
       const newCommit = await ghRequest('/git/commits', cfg, {
         method: 'POST',
         body: JSON.stringify({ message: commitMsg, tree: newTree.sha, parents: [parentSha] })
@@ -894,7 +894,7 @@ window.ObsSync = (() => {
       );
       const logEl = document.getElementById('wf-log-box');
       try {
-        const digestText = window.ObsCalendar?.buildDaySummaryText?.() || 'Obsidian RS: проверка Telegram-дайджеста.';
+        const digestText = window.ObsCalendar?.buildDaySummaryText?.() || 'Tempo: проверка Telegram-дайджеста.';
         const res = await workerFetch('/telegram/digest', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
