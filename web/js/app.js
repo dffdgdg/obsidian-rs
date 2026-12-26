@@ -14,6 +14,39 @@ window.ObsApp = (() => {
   let navHistory = [];
   let navIndex = -1;
   let collapsedFolders = new Set(JSON.parse(localStorage.getItem('obs_collapsed_folders') || '[]'));
+  let pinnedNotes = new Set(JSON.parse(localStorage.getItem('obs_pinned_notes') || '[]'));
+
+  function savePinnedNotes() {
+    localStorage.setItem('obs_pinned_notes', JSON.stringify(Array.from(pinnedNotes)));
+  }
+
+  function togglePinNote(path) {
+    if (!path) return;
+    if (pinnedNotes.has(path)) pinnedNotes.delete(path);
+    else pinnedNotes.add(path);
+    savePinnedNotes();
+    renderTreeFromMeta();
+  }
+
+  function localYmd(d = new Date()) {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  function expandTemplateVars(text, title = '') {
+    const now = new Date();
+    const tom = new Date(now.getTime() + 86400000);
+    const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    const weekday = now.toLocaleDateString('ru-RU', { weekday: 'long' });
+    const ov = window.ObsCalendar?.getTodayOverview?.();
+    const freeFriends = (ov?.friendsFree || []).map((f) => f.name).join(', ') || '—';
+    return String(text ?? '')
+      .replace(/\{\{date\}\}/g, localYmd(now))
+      .replace(/\{\{tomorrow\}\}/g, localYmd(tom))
+      .replace(/\{\{time\}\}/g, timeStr)
+      .replace(/\{\{weekday\}\}/g, weekday)
+      .replace(/\{\{title\}\}/g, title || '')
+      .replace(/\{\{free_friends\}\}/g, freeFriends);
+  }
 
   function updateNavButtons() {
     const backBtn = document.getElementById('btn-nav-back');
@@ -242,6 +275,18 @@ window.ObsApp = (() => {
     if (!container) return;
     const tree = buildTreeObject(notesMeta);
 
+    const renderFileRow = (f) => {
+      const activeCls = f.path === activeNotePath ? 'active' : '';
+      const isPinned = pinnedNotes.has(f.path);
+      return `
+        <div class="tree-file ${activeCls}" data-note-path="${window.ObsMarkdown.escHtml(f.path)}" draggable="true" title="Перетащите на папку, чтобы переместить, или в редактор для сплита">
+          ${window.ObsIcons.svg('fileText', 14)}
+          <span class="tree-name">${window.ObsMarkdown.escHtml(f.title)}</span>
+          <button type="button" class="tree-pin-btn ${isPinned ? 'pinned' : ''}" data-pin-path="${window.ObsMarkdown.escHtml(f.path)}" title="${isPinned ? 'Открепить' : 'Закрепить вверху'}" aria-label="${isPinned ? 'Открепить' : 'Закрепить'}">${window.ObsIcons.svg('star', 12)}</button>
+        </div>
+      `;
+    };
+
     const renderNode = (node) => {
       const parts = [];
       const sortedDirs = Array.from(node.dirs.values()).sort((a, b) => a.name.localeCompare(b.name));
@@ -249,7 +294,7 @@ window.ObsApp = (() => {
         const isCollapsed = collapsedFolders.has(d.path);
         parts.push(`
           <div class="tree-folder">
-            <div class="tree-folder-hdr" data-folder-path="${d.path}">
+            <div class="tree-folder-hdr" data-folder-path="${window.ObsMarkdown.escHtml(d.path)}">
               ${window.ObsIcons.svg(isCollapsed ? 'chevronRight' : 'chevronDown', 13)}
               ${window.ObsIcons.svg(isCollapsed ? 'folder' : 'folderOpen', 14)}
               <span class="tree-name">${window.ObsMarkdown.escHtml(d.name)}</span>
@@ -261,19 +306,16 @@ window.ObsApp = (() => {
         `);
       }
       const sortedFiles = [...node.files].sort((a, b) => a.name.localeCompare(b.name));
-      for (const f of sortedFiles) {
-        const activeCls = f.path === activeNotePath ? 'active' : '';
-        parts.push(`
-          <div class="tree-file ${activeCls}" data-note-path="${f.path}" draggable="true" title="Перетащите в редактор, чтобы открыть рядом">
-            ${window.ObsIcons.svg('fileText', 14)}
-            <span class="tree-name">${window.ObsMarkdown.escHtml(f.title)}</span>
-          </div>
-        `);
-      }
+      for (const f of sortedFiles) parts.push(renderFileRow(f));
       return parts.join('');
     };
 
-    container.innerHTML = renderNode(tree) || '<div class="muted">Нет заметок</div>';
+    const pinnedMeta = notesMeta.filter((m) => pinnedNotes.has(m.path));
+    const pinnedHtml = pinnedMeta.length
+      ? `<div class="tree-pinned-section"><div class="tree-section-label">Закреплённые</div>${pinnedMeta.map(renderFileRow).join('')}</div>`
+      : '';
+
+    container.innerHTML = pinnedHtml + (renderNode(tree) || '<div class="muted">Нет заметок</div>');
   }
 
   function renderTagsList() {
@@ -442,7 +484,7 @@ window.ObsApp = (() => {
   }
 
   async function openDailyNote() {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localYmd(new Date());
     try {
       const doc = await window.ObsSync.apiFetch('/api/notes/daily', {
         method: 'POST',
@@ -454,7 +496,31 @@ window.ObsApp = (() => {
       await openNote(doc.meta.path);
       switchView('notes');
     } catch {
-      await createOrOpenWikilink(`Daily/${today}`);
+      const dailyPath = `Daily/${today}.md`;
+      const existing = (await window.ObsDB.getNote(dailyPath)) || (await fetchNoteDoc(dailyPath));
+      if (existing) {
+        await openNote(dailyPath);
+      } else {
+        const dailyTpl = notesMeta.find((n) => /^Templates\/Daily\.md$/i.test(n.path));
+        const tplDoc = dailyTpl ? await fetchNoteDoc(dailyTpl.path) : null;
+        const raw = tplDoc?.content || [
+          '---',
+          'tags: [daily]',
+          'date: {{date}}',
+          '---',
+          '',
+          '# {{date}} — {{weekday}}',
+          '',
+          'Свободны сегодня: {{free_friends}}',
+          '',
+          '## Задачи',
+          '- [ ] ',
+          '',
+          '## Заметки',
+          ''
+        ].join('\n');
+        await createAndOpenNote(dailyPath, expandTemplateVars(raw, today));
+      }
       switchView('notes');
     }
   }
@@ -496,6 +562,7 @@ window.ObsApp = (() => {
 
     openTabs = openTabs.filter((t) => t !== path);
     navHistory = navHistory.filter((t) => t !== path);
+    if (pinnedNotes.delete(path)) savePinnedNotes();
     window.ObsSplit?.handleNoteDeleted?.(path);
     if (navIndex >= navHistory.length) navIndex = navHistory.length - 1;
     updateNavButtons();
@@ -517,6 +584,10 @@ window.ObsApp = (() => {
       });
       openTabs = openTabs.map((t) => (t === fromPath ? doc.meta.path : t));
       navHistory = navHistory.map((t) => (t === fromPath ? doc.meta.path : t));
+      if (pinnedNotes.delete(fromPath)) {
+        pinnedNotes.add(doc.meta.path);
+        savePinnedNotes();
+      }
       window.ObsSplit?.handleNoteRenamed?.(fromPath, doc.meta.path);
       activeNotePath = doc.meta.path;
       await reloadAll();
@@ -578,6 +649,10 @@ window.ObsApp = (() => {
         await window.ObsSync.refreshPendingBadge();
         openTabs = openTabs.map((t) => (t === fromPath ? cleanTo : t));
         navHistory = navHistory.map((t) => (t === fromPath ? cleanTo : t));
+        if (pinnedNotes.delete(fromPath)) {
+          pinnedNotes.add(cleanTo);
+          savePinnedNotes();
+        }
         window.ObsSplit?.handleNoteRenamed?.(fromPath, cleanTo);
         activeNotePath = cleanTo;
         await reloadFromCache(false);
@@ -1175,7 +1250,14 @@ window.ObsApp = (() => {
       }
     });
 
-    document.getElementById('file-tree')?.addEventListener('click', (e) => {
+    const fileTreeEl = document.getElementById('file-tree');
+    fileTreeEl?.addEventListener('click', (e) => {
+      const pinBtn = e.target.closest('[data-pin-path]');
+      if (pinBtn) {
+        e.stopPropagation();
+        togglePinNote(pinBtn.dataset.pinPath);
+        return;
+      }
       const folderHdr = e.target.closest('.tree-folder-hdr');
       if (folderHdr) {
         const fp = folderHdr.dataset.folderPath;
@@ -1194,6 +1276,34 @@ window.ObsApp = (() => {
         openNote(fileEl.dataset.notePath);
         switchView('notes');
       }
+    });
+
+    const clearTreeDragMarks = () => {
+      fileTreeEl?.classList.remove('drag-over-root');
+      fileTreeEl?.querySelectorAll('.drag-over').forEach((el) => el.classList.remove('drag-over'));
+    };
+    fileTreeEl?.addEventListener('dragover', (e) => {
+      if (!e.dataTransfer?.types?.includes?.('text/obsidian-path')) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      clearTreeDragMarks();
+      const folderHdr = e.target.closest('.tree-folder-hdr[data-folder-path]');
+      if (folderHdr) folderHdr.classList.add('drag-over');
+      else fileTreeEl.classList.add('drag-over-root');
+    });
+    fileTreeEl?.addEventListener('dragleave', (e) => {
+      if (e.target === fileTreeEl) clearTreeDragMarks();
+    });
+    fileTreeEl?.addEventListener('drop', async (e) => {
+      const fromPath = e.dataTransfer?.getData?.('text/obsidian-path');
+      clearTreeDragMarks();
+      if (!fromPath || !fromPath.endsWith('.md')) return;
+      e.preventDefault();
+      const folderHdr = e.target.closest('.tree-folder-hdr[data-folder-path]');
+      const fileName = fromPath.split('/').pop();
+      const toPath = folderHdr ? `${folderHdr.dataset.folderPath}/${fileName}` : fileName;
+      if (toPath === fromPath) return;
+      await renameNote(fromPath, toPath);
     });
 
     document.getElementById('search-results-box')?.addEventListener('click', (e) => {
@@ -1694,6 +1804,8 @@ function initTauriWindowControls() {
     reloadAll,
     reloadFromCache,
     closeMobileSidebar,
+    expandTemplateVars,
+    togglePinNote,
     getNotesMetaList: () => notesMeta,
     getNotesDocsMap: () => notesDocsMap,
     indexDoc: indexDocIntoMap,

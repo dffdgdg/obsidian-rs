@@ -13,20 +13,24 @@
 </head>
 <body data-view="notes">
   <div id="app" class="app-shell">
-    <!-- Far-Left Floating Activity Ribbon (between header & footer blocks) -->
+    <!-- Far-Left Activity Ribbon (seamless column aligned with 37px header & 40px footer) -->
     <nav id="app-ribbon" class="app-ribbon" aria-label="Разделы">
-      <button type="button" class="icon-btn ribbon-btn nav-item" data-view="today" title="Сегодня и задачи" aria-label="Сегодня и задачи">
-        <span data-icon="checkSquare" data-icon-size="16"></span>
-      </button>
-      <button type="button" class="icon-btn ribbon-btn nav-item" data-view="calendar" title="Календарь и графики друзей" aria-label="Календарь">
-        <span data-icon="calendar" data-icon-size="16"></span>
-      </button>
-      <button type="button" class="icon-btn ribbon-btn nav-item" data-view="database" title="База и Канбан" aria-label="База и Канбан">
-        <span data-icon="kanban" data-icon-size="16"></span>
-      </button>
-      <button type="button" class="icon-btn ribbon-btn nav-item" data-view="graph" title="Граф связей" aria-label="Граф связей">
-        <span data-icon="network" data-icon-size="16"></span>
-      </button>
+      <div class="ribbon-cap ribbon-cap-top" aria-hidden="true"></div>
+      <div class="ribbon-body">
+        <button type="button" class="icon-btn ribbon-btn nav-item" data-view="today" title="Сегодня и задачи" aria-label="Сегодня и задачи">
+          <span data-icon="checkSquare" data-icon-size="16"></span>
+        </button>
+        <button type="button" class="icon-btn ribbon-btn nav-item" data-view="calendar" title="Календарь и графики друзей" aria-label="Календарь">
+          <span data-icon="calendar" data-icon-size="16"></span>
+        </button>
+        <button type="button" class="icon-btn ribbon-btn nav-item" data-view="database" title="База и Канбан" aria-label="База и Канбан">
+          <span data-icon="kanban" data-icon-size="16"></span>
+        </button>
+        <button type="button" class="icon-btn ribbon-btn nav-item" data-view="graph" title="Граф связей" aria-label="Граф связей">
+          <span data-icon="network" data-icon-size="16"></span>
+        </button>
+      </div>
+      <div class="ribbon-cap ribbon-cap-bottom" aria-hidden="true"></div>
     </nav>
 
     <!-- Left File Explorer Sidebar -->
@@ -781,7 +785,7 @@
               <div class="settings-card" id="upd-card">
                 <div class="setting-row">
                   <div class="setting-info">
-                    <div class="setting-name">Версия <span id="upd-current-version">v2.1.0</span></div>
+                    <div class="setting-name">Версия <span id="upd-current-version">v2.2.0</span></div>
                     <div class="setting-desc" id="upd-status-box">Новые сборки проверяются через GitHub Releases</div>
                     <a href="https://github.com/dffdgdg/tempo/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer" class="setting-link">Список изменений</a>
                   </div>

@@ -986,8 +986,9 @@ window.ObsEditor = (() => {
         try {
           const tpl = await window.ObsApp?.fetchNoteDoc(templates[idx].path);
           if (tpl) {
-            const today = new Date().toISOString().slice(0, 10);
-            const snippet = tpl.content.replace(/\{\{date\}\}/g, today);
+            const snippet = window.ObsApp?.expandTemplateVars
+              ? window.ObsApp.expandTemplateVars(tpl.content, currentDoc?.meta?.title || '')
+              : tpl.content.replace(/\{\{date\}\}/g, new Date().toISOString().slice(0, 10));
             if (currentMode === 'notion') {
               const md = `${window.ObsBlocks.getMarkdown().trimEnd()}\n\n${snippet}`;
               window.ObsBlocks.loadMarkdown(md, onBlocksChanged);
