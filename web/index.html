@@ -74,6 +74,9 @@
       <div id="side-panel-files" class="side-panel active">
         <div class="sidebar-filter">
           <input id="sidebar-search-input" type="search" placeholder="Фильтр файлов и #тегов…" autocomplete="off" />
+          <button type="button" class="icon-btn" id="btn-toggle-folders" title="Свернуть или развернуть все папки" aria-label="Свернуть или развернуть папки">
+            <span data-icon="chevronsUpDown" data-icon-size="14"></span>
+          </button>
         </div>
         <div id="search-results-box" class="search-results hidden"></div>
         <div id="file-tree" class="file-tree"></div>
@@ -102,6 +105,8 @@
         </div>
       </div>
     </aside>
+
+    <div id="sidebar-resizer" class="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="Изменить ширину левой панели" title="Перетащите для изменения ширины (двойной клик — сброс)"></div>
 
     <div id="sidebar-backdrop" class="backdrop hidden"></div>
 
@@ -178,6 +183,14 @@
               <button class="icon-btn expand-sb-btn" data-expand-sidebar="1" title="Показать боковую панель (Ctrl+\)">
                 <span data-icon="panelLeft" data-icon-size="15"></span>
               </button>
+              <div class="nav-history-group desktop-only" role="group" aria-label="Навигация по заметкам">
+                <button type="button" class="icon-btn nav-hist-btn" id="btn-nav-back" title="Назад к предыдущей заметке" disabled>
+                  <span data-icon="arrowLeft" data-icon-size="14"></span>
+                </button>
+                <button type="button" class="icon-btn nav-hist-btn" id="btn-nav-forward" title="Вперёд" disabled>
+                  <span data-icon="arrowRight" data-icon-size="14"></span>
+                </button>
+              </div>
               <div class="note-path-wrap">
                 <span id="note-folder-crumb" class="crumb"></span>
                 <input id="note-title-input" class="note-title-input" type="text" placeholder="Без названия" />
@@ -284,43 +297,67 @@
                   <span data-icon="x" data-icon-size="18"></span>
                 </button>
               </div>
-              <div class="inspector-section">
-                <h4>Метаданные</h4>
-                <div id="note-stats" class="note-stats"></div>
+              <div class="inspector-tabs" role="tablist" aria-label="Вкладки инспектора">
+                <button type="button" class="insp-tab-btn active" data-insp-tab="links" title="Связи и метаданные" role="tab">
+                  <span data-icon="link2" data-icon-size="14"></span>
+                </button>
+                <button type="button" class="insp-tab-btn" data-insp-tab="toc" title="Оглавление" role="tab">
+                  <span data-icon="list" data-icon-size="14"></span>
+                </button>
+                <button type="button" class="insp-tab-btn" data-insp-tab="graph" title="Локальный граф" role="tab">
+                  <span data-icon="network" data-icon-size="14"></span>
+                </button>
+                <button type="button" class="insp-tab-btn" data-insp-tab="history" title="История версий" role="tab">
+                  <span data-icon="history" data-icon-size="14"></span>
+                </button>
               </div>
-              <div class="inspector-section">
-                <h4>Локальный граф</h4>
-                <div class="local-graph-box">
-                  <canvas id="local-graph-canvas" width="248" height="164"></canvas>
+              <div class="insp-pane active" data-insp-pane="links">
+                <div class="inspector-section">
+                  <h4>Обратные ссылки (<span id="backlinks-count">0</span>)</h4>
+                  <div id="note-backlinks" class="inspector-list"></div>
+                </div>
+                <div class="inspector-section">
+                  <h4>Исходящие ссылки (<span id="outlinks-count">0</span>)</h4>
+                  <div id="note-outlinks" class="inspector-list"></div>
+                </div>
+                <div class="inspector-section">
+                  <h4>Метаданные</h4>
+                  <div id="note-stats" class="note-stats"></div>
                 </div>
               </div>
-              <div class="inspector-section">
-                <h4>Оглавление</h4>
-                <div id="note-toc" class="inspector-list"></div>
+              <div class="insp-pane" data-insp-pane="toc">
+                <div class="inspector-section">
+                  <h4>Оглавление</h4>
+                  <div id="note-toc" class="inspector-list"></div>
+                </div>
               </div>
-              <div class="inspector-section">
-                <h4>Обратные ссылки (<span id="backlinks-count">0</span>)</h4>
-                <div id="note-backlinks" class="inspector-list"></div>
+              <div class="insp-pane" data-insp-pane="graph">
+                <div class="inspector-section">
+                  <h4>Локальный граф</h4>
+                  <div class="local-graph-box">
+                    <canvas id="local-graph-canvas" width="248" height="196"></canvas>
+                  </div>
+                </div>
               </div>
-              <div class="inspector-section">
-                <h4>Исходящие ссылки (<span id="outlinks-count">0</span>)</h4>
-                <div id="note-outlinks" class="inspector-list"></div>
-              </div>
-              <div class="inspector-section">
-                <h4>История версий</h4>
-                <div id="note-history" class="inspector-list"></div>
+              <div class="insp-pane" data-insp-pane="history">
+                <div class="inspector-section">
+                  <h4>История версий</h4>
+                  <div id="note-history" class="inspector-list"></div>
+                </div>
               </div>
             </aside>
           </div>
 
           <footer id="editor-statusbar" class="editor-statusbar">
+            <span id="sb-tasks"></span>
+            <span class="spacer"></span>
+            <span id="sb-backlinks">Обратных ссылок: 0</span>
+            <span class="sb-sep">·</span>
             <span id="sb-words">0 слов</span>
             <span class="sb-sep">·</span>
             <span id="sb-chars">0 симв.</span>
             <span class="sb-sep">·</span>
             <span id="sb-read-time">~1 мин</span>
-            <span class="spacer"></span>
-            <span id="sb-tasks"></span>
           </footer>
         </div>
       </section>

@@ -204,6 +204,8 @@ window.ObsEditor = (() => {
     const blCount = document.getElementById('backlinks-count');
     const backlinks = currentDoc.backlinks || [];
     if (blCount) blCount.textContent = String(backlinks.length);
+    const sbBl = document.getElementById('sb-backlinks');
+    if (sbBl) sbBl.textContent = `Обратных ссылок: ${backlinks.length}`;
     if (blEl) {
       blEl.innerHTML =
         backlinks.length === 0
@@ -1157,6 +1159,7 @@ window.ObsEditor = (() => {
     isDirty: () => dirty,
     getCurrentDoc: () => currentDoc,
     getCurrentContent,
+    refreshLocalGraph: () => renderPreviewAndInspector(false),
     wrapSelection,
     prefixLine,
     insertTextAtCursor,

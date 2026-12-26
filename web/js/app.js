@@ -11,7 +11,29 @@ window.ObsApp = (() => {
   }
   let openTabs = [];
   let activeNotePath = null;
+  let navHistory = [];
+  let navIndex = -1;
   let collapsedFolders = new Set(JSON.parse(localStorage.getItem('obs_collapsed_folders') || '[]'));
+
+  function updateNavButtons() {
+    const backBtn = document.getElementById('btn-nav-back');
+    const fwdBtn = document.getElementById('btn-nav-forward');
+    if (backBtn) backBtn.disabled = navIndex <= 0;
+    if (fwdBtn) fwdBtn.disabled = navIndex < 0 || navIndex >= navHistory.length - 1;
+  }
+
+  function pushNavHistory(path) {
+    if (!path) return;
+    if (navHistory[navIndex] === path) {
+      updateNavButtons();
+      return;
+    }
+    navHistory = navHistory.slice(0, navIndex + 1);
+    navHistory.push(path);
+    if (navHistory.length > 60) navHistory.shift();
+    navIndex = navHistory.length - 1;
+    updateNavButtons();
+  }
 
   function showToast(msg) {
     const container = document.getElementById('toast-container');
@@ -229,7 +251,7 @@ window.ObsApp = (() => {
   function renderTabs() {
     const bar = document.getElementById('tabs-bar');
     if (bar) {
-      bar.innerHTML = openTabs
+      const tabsHtml = openTabs
         .map((path) => {
           const title = path.split('/').pop().replace(/\.md$/i, '');
           const activeCls = path === activeNotePath ? 'active' : '';
@@ -241,6 +263,7 @@ window.ObsApp = (() => {
             </div>`;
         })
         .join('');
+      bar.innerHTML = `${tabsHtml}<button type="button" class="tab-add-btn" id="btn-tab-new" title="Новая заметка">${window.ObsIcons.svg('plus', 14)}</button>`;
     }
     const badge = document.getElementById('mobile-tabs-count');
     if (badge) badge.textContent = String(openTabs.length);
@@ -282,7 +305,7 @@ window.ObsApp = (() => {
     }
   }
 
-  async function openNote(path) {
+  async function openNote(path, { skipHistory = false } = {}) {
     const doc = await fetchNoteDoc(path);
     if (!doc) {
       showToast(`Заметка не найдена: ${path}`);
@@ -290,6 +313,8 @@ window.ObsApp = (() => {
     }
     activeNotePath = doc.meta.path;
     if (!openTabs.includes(activeNotePath)) openTabs.push(activeNotePath);
+    if (!skipHistory) pushNavHistory(activeNotePath);
+    else updateNavButtons();
     renderTabs();
     renderTreeFromMeta();
     window.ObsEditor.loadDocument(doc);
@@ -402,6 +427,9 @@ window.ObsApp = (() => {
     }
 
     openTabs = openTabs.filter((t) => t !== path);
+    navHistory = navHistory.filter((t) => t !== path);
+    if (navIndex >= navHistory.length) navIndex = navHistory.length - 1;
+    updateNavButtons();
     if (activeNotePath === path) {
       activeNotePath = openTabs[openTabs.length - 1] || null;
     }
@@ -419,6 +447,7 @@ window.ObsApp = (() => {
         body: JSON.stringify({ from: fromPath, to: toPath, update_links: true })
       });
       openTabs = openTabs.map((t) => (t === fromPath ? doc.meta.path : t));
+      navHistory = navHistory.map((t) => (t === fromPath ? doc.meta.path : t));
       activeNotePath = doc.meta.path;
       await reloadAll();
       await openNote(doc.meta.path);
@@ -478,6 +507,7 @@ window.ObsApp = (() => {
         });
         await window.ObsSync.refreshPendingBadge();
         openTabs = openTabs.map((t) => (t === fromPath ? cleanTo : t));
+        navHistory = navHistory.map((t) => (t === fromPath ? cleanTo : t));
         activeNotePath = cleanTo;
         await reloadFromCache(false);
         await openNote(cleanTo);
@@ -670,6 +700,98 @@ window.ObsApp = (() => {
       document.body.classList.toggle('sidebar-collapsed', collapsed);
       localStorage.setItem('obs_sidebar_collapsed', collapsed ? '1' : '0');
     };
+    const savedSbW = Number(localStorage.getItem('obs_sidebar_w'));
+    if (savedSbW >= 200 && savedSbW <= 460) {
+      document.documentElement.style.setProperty('--sidebar-w', `${savedSbW}px`);
+    }
+    const resizer = document.getElementById('sidebar-resizer');
+    if (resizer) {
+      let dragging = false;
+      const applyW = (px) => {
+        const clamped = Math.max(200, Math.min(460, Math.round(px)));
+        document.documentElement.style.setProperty('--sidebar-w', `${clamped}px`);
+        return clamped;
+      };
+      resizer.addEventListener('pointerdown', (e) => {
+        if (window.innerWidth <= 860) return;
+        e.preventDefault();
+        dragging = true;
+        document.body.classList.add('resizing-sidebar');
+        resizer.setPointerCapture?.(e.pointerId);
+      });
+      window.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        applyW(e.clientX);
+      });
+      window.addEventListener('pointerup', (e) => {
+        if (!dragging) return;
+        dragging = false;
+        document.body.classList.remove('resizing-sidebar');
+        const finalW = applyW(e.clientX);
+        localStorage.setItem('obs_sidebar_w', String(finalW));
+      });
+      resizer.addEventListener('dblclick', () => {
+        applyW(252);
+        localStorage.setItem('obs_sidebar_w', '252');
+      });
+    }
+
+    // Back / Forward Note History buttons
+    document.getElementById('btn-nav-back')?.addEventListener('click', () => {
+      if (navIndex > 0) {
+        navIndex -= 1;
+        openNote(navHistory[navIndex], { skipHistory: true });
+      }
+    });
+    document.getElementById('btn-nav-forward')?.addEventListener('click', () => {
+      if (navIndex < navHistory.length - 1) {
+        navIndex += 1;
+        openNote(navHistory[navIndex], { skipHistory: true });
+      }
+    });
+
+    // Right Inspector Tabs (Links / TOC / Graph / History)
+    const setInspectorTab = (tabName) => {
+      document.querySelectorAll('.insp-tab-btn[data-insp-tab]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.inspTab === tabName);
+      });
+      document.querySelectorAll('.insp-pane[data-insp-pane]').forEach((p) => {
+        p.classList.toggle('active', p.dataset.inspPane === tabName);
+      });
+      localStorage.setItem('obs_inspector_tab', tabName);
+      if (tabName === 'graph') window.ObsEditor?.refreshLocalGraph?.();
+    };
+    const savedInspTab = localStorage.getItem('obs_inspector_tab');
+    if (savedInspTab && ['links', 'toc', 'graph', 'history'].includes(savedInspTab)) {
+      setInspectorTab(savedInspTab);
+    }
+    document.querySelector('.inspector-tabs')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('.insp-tab-btn[data-insp-tab]');
+      if (btn) setInspectorTab(btn.dataset.inspTab);
+    });
+
+    // Collapse / Expand All Folders button in file tree
+    document.getElementById('btn-toggle-folders')?.addEventListener('click', () => {
+      const allFolders = [];
+      const seen = new Set();
+      for (const m of notesMeta) {
+        const parts = m.path.split('/');
+        let acc = '';
+        for (let i = 0; i < parts.length - 1; i++) {
+          acc = acc ? `${acc}/${parts[i]}` : parts[i];
+          if (!seen.has(acc)) {
+            seen.add(acc);
+            allFolders.push(acc);
+          }
+        }
+      }
+      if (allFolders.length === 0) return;
+      const anyExpanded = allFolders.some((f) => !collapsedFolders.has(f));
+      if (anyExpanded) allFolders.forEach((f) => collapsedFolders.add(f));
+      else collapsedFolders.clear();
+      localStorage.setItem('obs_collapsed_folders', JSON.stringify(Array.from(collapsedFolders)));
+      renderTreeFromMeta();
+    });
     if (localStorage.getItem('obs_sidebar_collapsed') === '1') {
       document.getElementById('vault-sidebar')?.classList.add('desktop-collapsed');
       document.body.classList.add('sidebar-collapsed');
@@ -884,6 +1006,10 @@ window.ObsApp = (() => {
     });
 
     document.getElementById('tabs-bar')?.addEventListener('click', (e) => {
+      if (e.target.closest('#btn-tab-new')) {
+        promptNewNote();
+        return;
+      }
       const closeBtn = e.target.closest('[data-close-tab]');
       if (closeBtn) {
         e.stopPropagation();
