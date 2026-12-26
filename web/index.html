@@ -810,7 +810,7 @@
               <div class="settings-card" id="upd-card">
                 <div class="setting-row">
                   <div class="setting-info">
-                    <div class="setting-name">Версия <span id="upd-current-version">v2.5.0</span></div>
+                    <div class="setting-name">Версия <span id="upd-current-version">v2.6.0</span></div>
                     <div class="setting-desc" id="upd-status-box">Новые сборки проверяются через GitHub Releases</div>
                     <a href="https://github.com/dffdgdg/tempo/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer" class="setting-link">Список изменений</a>
                   </div>
@@ -963,7 +963,10 @@
                     <div class="setting-name">Экспорт резервной копии</div>
                     <div class="setting-desc">Сохранить все заметки и графики друзей одним JSON-файлом.</div>
                   </div>
-                  <button type="button" class="btn" id="btn-export-bundle"><span data-icon="download" data-icon-size="14"></span> Скачать (.json)</button>
+                  <div class="btn-row" style="margin:0;">
+                    <button type="button" class="btn" id="btn-export-zip"><span data-icon="archive" data-icon-size="14"></span> Скачать (.zip)</button>
+                    <button type="button" class="btn" id="btn-export-bundle"><span data-icon="download" data-icon-size="14"></span> Скачать (.json)</button>
+                  </div>
                 </div>
                 <div class="setting-row">
                   <div class="setting-info">

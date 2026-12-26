@@ -924,6 +924,93 @@ window.ObsSync = (() => {
       a.click();
     });
 
+    const buildZipBlob = (entries) => {
+      const enc = new TextEncoder();
+      const crcTable = new Uint32Array(256);
+      for (let i = 0; i < 256; i++) {
+        let c = i;
+        for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+        crcTable[i] = c >>> 0;
+      }
+      const crc32 = (u8) => {
+        let c = 0xffffffff;
+        for (let i = 0; i < u8.length; i++) c = crcTable[(c ^ u8[i]) & 0xff] ^ (c >>> 8);
+        return (c ^ 0xffffffff) >>> 0;
+      };
+      const localParts = [];
+      const centralParts = [];
+      let offset = 0;
+      for (const e of entries) {
+        const nameBytes = enc.encode(e.name.replace(/^\/+/, ''));
+        const dataBytes = e.data instanceof Uint8Array ? e.data : enc.encode(String(e.data || ''));
+        const crc = crc32(dataBytes);
+        const lh = new DataView(new ArrayBuffer(30));
+        lh.setUint32(0, 0x04034b50, true);
+        lh.setUint16(4, 20, true);
+        lh.setUint16(6, 0x0800, true); // UTF-8 flag
+        lh.setUint16(8, 0, true); // STORE
+        lh.setUint16(10, 0, true);
+        lh.setUint16(12, 0x5521, true);
+        lh.setUint32(14, crc, true);
+        lh.setUint32(18, dataBytes.length, true);
+        lh.setUint32(22, dataBytes.length, true);
+        lh.setUint16(26, nameBytes.length, true);
+        lh.setUint16(28, 0, true);
+        localParts.push(new Uint8Array(lh.buffer), nameBytes, dataBytes);
+
+        const ch = new DataView(new ArrayBuffer(46));
+        ch.setUint32(0, 0x02014b50, true);
+        ch.setUint16(4, 20, true);
+        ch.setUint16(6, 20, true);
+        ch.setUint16(8, 0x0800, true);
+        ch.setUint16(10, 0, true);
+        ch.setUint16(12, 0, true);
+        ch.setUint16(14, 0x5521, true);
+        ch.setUint32(16, crc, true);
+        ch.setUint32(20, dataBytes.length, true);
+        ch.setUint32(24, dataBytes.length, true);
+        ch.setUint16(28, nameBytes.length, true);
+        ch.setUint16(30, 0, true);
+        ch.setUint16(32, 0, true);
+        ch.setUint16(34, 0, true);
+        ch.setUint16(36, 0, true);
+        ch.setUint32(38, 0, true);
+        ch.setUint32(42, offset, true);
+        centralParts.push(new Uint8Array(ch.buffer), nameBytes);
+        offset += 30 + nameBytes.length + dataBytes.length;
+      }
+      const cdSize = centralParts.reduce((s, p) => s + p.length, 0);
+      const eocd = new DataView(new ArrayBuffer(22));
+      eocd.setUint32(0, 0x06054b50, true);
+      eocd.setUint16(4, 0, true);
+      eocd.setUint16(6, 0, true);
+      eocd.setUint16(8, entries.length, true);
+      eocd.setUint16(10, entries.length, true);
+      eocd.setUint32(12, cdSize, true);
+      eocd.setUint32(16, offset, true);
+      eocd.setUint16(20, 0, true);
+      return new Blob([...localParts, ...centralParts, new Uint8Array(eocd.buffer)], { type: 'application/zip' });
+    };
+
+    document.getElementById('btn-export-zip')?.addEventListener('click', async () => {
+      const notes = await window.ObsDB.getAllNotes();
+      const friends = await window.ObsDB.getAllFriends();
+      const entries = [];
+      for (const n of notes) {
+        const p = n?.meta?.path || n?.path;
+        if (!p) continue;
+        entries.push({ name: p, data: n.content || '' });
+      }
+      entries.push({ name: 'friends.json', data: JSON.stringify(friends || [], null, 2) });
+      const blob = buildZipBlob(entries);
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `tempo-vault-${new Date().toISOString().slice(0, 10)}.zip`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+      window.ObsApp?.showToast?.(`Экспортировано ${notes.length} заметок в .zip`);
+    });
+
     document.getElementById('import-bundle-input')?.addEventListener('change', async (e) => {
       const file = e.target.files?.[0];
       if (!file) return;

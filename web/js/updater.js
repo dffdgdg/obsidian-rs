@@ -1,13 +1,14 @@
 window.ObsUpdater = (() => {
-  const APP_VERSION = '2.5.0';
+  const APP_VERSION = '2.6.0';
   const REPO = 'dffdgdg/tempo';
   const AUTO_KEY = 'obs_auto_check_updates';
   const LAST_CHECK_KEY = 'obs_last_update_check';
   const DISMISSED_KEY = 'obs_dismissed_update_tag';
   const CHECK_INTERVAL_MS = 60 * 60 * 1000;
 
-  let pendingUpdate = null; // { version, tag, url, label, kind: 'desktop'|'android'|'sw' }
+  let pendingUpdate = null; // { version, tag, url, label, kind: 'desktop'|'android'|'sw', downloadedPath?: string }
   let swRegistration = null;
+  let downloadingTag = null;
 
   function detectPlatform() {
     if (window.__TAURI__ || window.__TAURI_INTERNALS__) return 'desktop';
@@ -62,8 +63,10 @@ window.ObsUpdater = (() => {
       installBtn.classList.toggle('hidden', !pendingUpdate);
       if (pendingUpdate) {
         if (pendingUpdate.kind === 'sw') installBtn.textContent = 'Обновить сейчас';
-        else if (pendingUpdate.kind === 'desktop' && String(pendingUpdate.url || '').toLowerCase().endsWith('.exe')) {
-          installBtn.textContent = `Обновить до v${pendingUpdate.version}`;
+        else if (pendingUpdate.downloadedPath) {
+          installBtn.textContent = `Перезапустить (v${pendingUpdate.version})`;
+        } else if (pendingUpdate.kind === 'desktop' && String(pendingUpdate.url || '').toLowerCase().endsWith('.exe')) {
+          installBtn.textContent = `Скачать и обновить v${pendingUpdate.version}`;
         } else {
           installBtn.textContent = `Скачать v${pendingUpdate.version}`;
         }
@@ -75,12 +78,20 @@ window.ObsUpdater = (() => {
     const banner = document.getElementById('update-banner');
     const titleEl = document.getElementById('upd-banner-title');
     const subEl = document.getElementById('upd-banner-sub');
+    const goBtn = document.getElementById('btn-upd-banner-go');
     if (!banner || !upd) return;
     if (titleEl) {
-      titleEl.textContent = upd.kind === 'sw' ? 'Доступно обновление' : `Доступна версия v${upd.version}`;
+      titleEl.textContent = upd.downloadedPath
+        ? `Обновление v${upd.version} готово`
+        : upd.kind === 'sw'
+          ? 'Доступно обновление'
+          : `Доступна версия v${upd.version}`;
     }
     if (subEl) {
-      subEl.textContent = upd.label || 'Нажмите «Обновить», чтобы применить';
+      subEl.textContent = upd.label || 'Нажмите «Перезапустить», чтобы применить';
+    }
+    if (goBtn) {
+      goBtn.textContent = upd.downloadedPath || upd.kind === 'sw' ? 'Перезапустить' : 'Обновить';
     }
     banner.classList.remove('hidden');
   }
@@ -110,6 +121,31 @@ window.ObsUpdater = (() => {
     window.open(url, '_blank', 'noopener,noreferrer');
   }
 
+  async function backgroundDownloadDesktopUpdate(upd, { showAfter = true } = {}) {
+    if (!upd || upd.kind !== 'desktop' || !String(upd.url || '').toLowerCase().endsWith('.exe')) return false;
+    if (!window.__TAURI__?.core?.invoke) return false;
+    if (upd.downloadedPath) return true;
+    if (downloadingTag === upd.tag) return false;
+    downloadingTag = upd.tag;
+    setStatus(`Загружаю обновление v${upd.version} в фоне…`, true);
+    try {
+      const localPath = await window.__TAURI__.core.invoke('download_desktop_update', {
+        url: upd.url,
+        version: upd.version
+      });
+      downloadingTag = null;
+      if (!pendingUpdate || pendingUpdate.tag !== upd.tag) return false;
+      pendingUpdate.downloadedPath = localPath;
+      pendingUpdate.label = 'Скачано в фоне — нажмите «Перезапустить» для установки';
+      setStatus(`Обновление v${upd.version} готово к установке`, true);
+      if (showAfter) showBanner(pendingUpdate);
+      return true;
+    } catch {
+      downloadingTag = null;
+      return false;
+    }
+  }
+
   async function installUpdate() {
     if (!pendingUpdate) return;
     if (pendingUpdate.kind === 'sw') {
@@ -128,9 +164,19 @@ window.ObsUpdater = (() => {
       const bBtn = document.getElementById('btn-upd-banner-go');
       if (btn) btn.disabled = true;
       if (bBtn) bBtn.disabled = true;
-      setStatus(`Скачиваю v${pendingUpdate.version}… приложение перезапустится автоматически`, true);
-      window.ObsApp?.showToast?.(`Скачиваю Tempo v${pendingUpdate.version}…`);
       try {
+        if (pendingUpdate.downloadedPath) {
+          setStatus(`Перезапуск и установка v${pendingUpdate.version}…`, true);
+          await window.__TAURI__.core.invoke('apply_desktop_update', { path: pendingUpdate.downloadedPath });
+          return;
+        }
+        setStatus(`Скачиваю v${pendingUpdate.version} в фоне…`, true);
+        const ok = await backgroundDownloadDesktopUpdate(pendingUpdate, { showAfter: false });
+        if (ok && pendingUpdate.downloadedPath) {
+          setStatus(`Перезапуск и установка v${pendingUpdate.version}…`, true);
+          await window.__TAURI__.core.invoke('apply_desktop_update', { path: pendingUpdate.downloadedPath });
+          return;
+        }
         await window.__TAURI__.core.invoke('install_desktop_update', { url: pendingUpdate.url });
         return;
       } catch (err) {
@@ -226,9 +272,18 @@ window.ObsUpdater = (() => {
           url: latest.url,
           label: plat === 'desktop' ? 'Нажмите, чтобы обновить и перезапустить Tempo' : 'Скачать новый APK'
         };
-        setStatus(`Доступна новая версия: v${latest.version} (текущая v${curVer})`, true);
         const dismissed = localStorage.getItem(DISMISSED_KEY);
-        if (manual || dismissed !== latest.tag) {
+        const shouldShow = manual || dismissed !== latest.tag;
+        if (plat === 'desktop' && String(latest.url || '').toLowerCase().endsWith('.exe') && window.__TAURI__?.core?.invoke) {
+          const startedBg = await backgroundDownloadDesktopUpdate(pendingUpdate, { showAfter: shouldShow });
+          if (!startedBg) {
+            setStatus(`Доступна новая версия: v${latest.version} (текущая v${curVer})`, true);
+            if (shouldShow) showBanner(pendingUpdate);
+          }
+          return;
+        }
+        setStatus(`Доступна новая версия: v${latest.version} (текущая v${curVer})`, true);
+        if (shouldShow) {
           showBanner(pendingUpdate);
         }
         return;
