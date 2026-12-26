@@ -23,13 +23,40 @@ window.ObsApp = (() => {
     setTimeout(() => el.remove(), 3400);
   }
 
+  const VIEW_TITLES = {
+    notes: 'Заметки',
+    calendar: 'Календарь',
+    database: 'База и Канбан',
+    graph: 'Граф связей',
+    sync: 'Синхронизация'
+  };
+
+  function closeMobileOverlays() {
+    document.getElementById('mobile-fab-menu')?.classList.add('hidden');
+    document.getElementById('mobile-tabs-sheet')?.classList.add('hidden');
+    document.getElementById('mobile-sheet-backdrop')?.classList.add('hidden');
+    document.getElementById('mobile-note-menu')?.classList.add('hidden');
+    document.getElementById('inspector-panel')?.classList.remove('mobile-show');
+  }
+
   function switchView(viewName) {
+    document.body.dataset.view = viewName;
+    closeMobileOverlays();
+    document.getElementById('sidebar-backdrop')?.classList.add('hidden');
     document.querySelectorAll('.view').forEach((v) => v.classList.remove('active'));
     document.getElementById(`view-${viewName}`)?.classList.add('active');
 
     document.querySelectorAll('.nav-item[data-view], .mob-nav-btn[data-view]').forEach((b) => {
       b.classList.toggle('active', b.dataset.view === viewName);
     });
+
+    const mobTitle = document.getElementById('mobile-header-title');
+    if (mobTitle) {
+      mobTitle.textContent =
+        viewName === 'notes'
+          ? window.ObsEditor?.getCurrentDoc?.()?.meta?.title || VIEW_TITLES.notes
+          : VIEW_TITLES[viewName] || 'Obsidian RS';
+    }
 
     if (viewName === 'graph') window.ObsGraph.loadAndRender();
     if (viewName === 'database') window.ObsDatabase.loadAndRender();
@@ -39,10 +66,12 @@ window.ObsApp = (() => {
 
   function closeMobileSidebar() {
     document.getElementById('vault-sidebar')?.classList.remove('open');
+    document.getElementById('inspector-panel')?.classList.remove('mobile-show');
     document.getElementById('sidebar-backdrop')?.classList.add('hidden');
   }
 
   function openMobileSidebar() {
+    closeMobileOverlays();
     document.getElementById('vault-sidebar')?.classList.add('open');
     document.getElementById('sidebar-backdrop')?.classList.remove('hidden');
   }
@@ -199,19 +228,45 @@ window.ObsApp = (() => {
 
   function renderTabs() {
     const bar = document.getElementById('tabs-bar');
-    if (!bar) return;
-    bar.innerHTML = openTabs
-      .map((path) => {
-        const title = path.split('/').pop().replace(/\.md$/i, '');
-        const activeCls = path === activeNotePath ? 'active' : '';
-        return `
-          <div class="tab-item ${activeCls}" data-tab-path="${path}">
-            ${window.ObsIcons.svg('fileText', 12)}
-            <span class="tab-title">${window.ObsMarkdown.escHtml(title)}</span>
-            <button class="tab-close" data-close-tab="${path}" title="Закрыть">${window.ObsIcons.svg('x', 12)}</button>
-          </div>`;
-      })
-      .join('');
+    if (bar) {
+      bar.innerHTML = openTabs
+        .map((path) => {
+          const title = path.split('/').pop().replace(/\.md$/i, '');
+          const activeCls = path === activeNotePath ? 'active' : '';
+          return `
+            <div class="tab-item ${activeCls}" data-tab-path="${path}">
+              ${window.ObsIcons.svg('fileText', 12)}
+              <span class="tab-title">${window.ObsMarkdown.escHtml(title)}</span>
+              <button class="tab-close" data-close-tab="${path}" title="Закрыть">${window.ObsIcons.svg('x', 12)}</button>
+            </div>`;
+        })
+        .join('');
+    }
+    const badge = document.getElementById('mobile-tabs-count');
+    if (badge) badge.textContent = String(openTabs.length);
+    const sheetList = document.getElementById('mobile-tabs-sheet-list');
+    if (sheetList) {
+      if (openTabs.length === 0) {
+        sheetList.innerHTML = '<div class="muted" style="padding:12px;">Нет открытых вкладок</div>';
+      } else {
+        sheetList.innerHTML = openTabs
+          .map((path) => {
+            const title = path.split('/').pop().replace(/\.md$/i, '');
+            const folder = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+            const activeCls = path === activeNotePath ? 'active' : '';
+            return `
+              <div class="mobile-tab-row ${activeCls}" data-mob-tab-path="${window.ObsMarkdown.escHtml(path)}">
+                ${window.ObsIcons.svg('fileText', 16)}
+                <div class="mobile-tab-meta">
+                  <div class="mobile-tab-title">${window.ObsMarkdown.escHtml(title)}</div>
+                  ${folder ? `<div class="mobile-tab-sub">${window.ObsMarkdown.escHtml(folder)}</div>` : ''}
+                </div>
+                <button type="button" class="icon-btn" data-mob-close-tab="${window.ObsMarkdown.escHtml(path)}" aria-label="Закрыть">${window.ObsIcons.svg('x', 16)}</button>
+              </div>`;
+          })
+          .join('');
+      }
+    }
   }
 
   async function fetchNoteDoc(path) {
@@ -649,9 +704,109 @@ window.ObsApp = (() => {
       });
     };
     wirePopover('btn-editor-more', 'editor-more-menu');
+    wirePopover('btn-mobile-editor-more', 'mobile-note-menu');
     wirePopover('btn-cal-more', 'cal-more-menu');
     document.addEventListener('click', (e) => {
       if (!e.target.closest('.menu-anchor')) closeAllPopovers();
+      if (!e.target.closest('.mobile-fab-wrap')) {
+        document.getElementById('mobile-fab-menu')?.classList.add('hidden');
+      }
+    });
+
+    // Mobile Note Overflow Menu ("⋮") delegates straight to existing handlers
+    document.getElementById('mobile-note-menu')?.addEventListener('click', async (e) => {
+      const modeBtn = e.target.closest('[data-mob-mode]');
+      if (modeBtn) {
+        window.ObsEditor?.setMode?.(modeBtn.dataset.mobMode);
+        closeAllPopovers();
+        return;
+      }
+      const actBtn = e.target.closest('[data-mob-note-act]');
+      if (!actBtn) return;
+      const act = actBtn.dataset.mobNoteAct;
+      closeAllPopovers();
+      if (act === 'rename') {
+        const cur = window.ObsEditor?.getCurrentDoc?.();
+        if (!cur) return;
+        const nextTitle = prompt('Новое название заметки:', cur.meta.title);
+        if (!nextTitle || !nextTitle.trim() || nextTitle.trim() === cur.meta.title) return;
+        const newPath = cur.meta.folder ? `${cur.meta.folder}/${nextTitle.trim()}.md` : `${nextTitle.trim()}.md`;
+        await renameNote(cur.meta.path, newPath);
+      } else if (act === 'image') document.getElementById('btn-upload-img')?.click();
+      else if (act === 'voice') document.getElementById('btn-record-voice')?.click();
+      else if (act === 'template') document.getElementById('btn-template-note')?.click();
+      else if (act === 'save') document.getElementById('btn-save-note')?.click();
+      else if (act === 'export') document.getElementById('btn-export-note-md')?.click();
+      else if (act === 'print') document.getElementById('btn-print-note')?.click();
+      else if (act === 'zen') document.getElementById('btn-zen-mode')?.click();
+      else if (act === 'delete') document.getElementById('btn-delete-note')?.click();
+    });
+
+    // Mobile Floating "+" Action Menu
+    document.getElementById('btn-mobile-fab')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      closeAllPopovers();
+      document.getElementById('mobile-tabs-sheet')?.classList.add('hidden');
+      document.getElementById('mobile-sheet-backdrop')?.classList.add('hidden');
+      document.getElementById('mobile-fab-menu')?.classList.toggle('hidden');
+    });
+    document.getElementById('mobile-fab-menu')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-fab-act]');
+      if (!btn) return;
+      const act = btn.dataset.fabAct;
+      document.getElementById('mobile-fab-menu')?.classList.add('hidden');
+      if (act === 'new-note') {
+        document.getElementById('btn-new-note')?.click();
+      } else if (act === 'daily') {
+        openDailyNote();
+      } else if (act === 'event') {
+        switchView('calendar');
+        document.getElementById('btn-plan-self')?.click();
+      } else if (act === 'voice') {
+        switchView('notes');
+        setTimeout(() => document.getElementById('btn-record-voice')?.click(), 60);
+      }
+    });
+
+    // Mobile Tabs Bottom Sheet ("[N]" button in floating capsule)
+    const openTabsSheet = () => {
+      closeAllPopovers();
+      document.getElementById('mobile-fab-menu')?.classList.add('hidden');
+      renderTabs();
+      document.getElementById('mobile-tabs-sheet')?.classList.remove('hidden');
+      document.getElementById('mobile-sheet-backdrop')?.classList.remove('hidden');
+    };
+    const closeTabsSheet = () => {
+      document.getElementById('mobile-tabs-sheet')?.classList.add('hidden');
+      document.getElementById('mobile-sheet-backdrop')?.classList.add('hidden');
+    };
+    document.getElementById('btn-mobile-tabs')?.addEventListener('click', openTabsSheet);
+    document.getElementById('btn-close-tabs-sheet')?.addEventListener('click', closeTabsSheet);
+    document.getElementById('mobile-sheet-backdrop')?.addEventListener('click', closeTabsSheet);
+    document.getElementById('btn-mobile-tabs-new')?.addEventListener('click', () => {
+      closeTabsSheet();
+      document.getElementById('btn-new-note')?.click();
+    });
+    document.getElementById('mobile-tabs-sheet-list')?.addEventListener('click', (e) => {
+      const closeBtn = e.target.closest('[data-mob-close-tab]');
+      if (closeBtn) {
+        e.stopPropagation();
+        const p = closeBtn.dataset.mobCloseTab;
+        openTabs = openTabs.filter((t) => t !== p);
+        if (activeNotePath === p) {
+          activeNotePath = openTabs[openTabs.length - 1] || null;
+          if (activeNotePath) openNote(activeNotePath);
+          else window.ObsEditor.loadDocument(null);
+        }
+        renderTabs();
+        return;
+      }
+      const row = e.target.closest('[data-mob-tab-path]');
+      if (row) {
+        closeTabsSheet();
+        openNote(row.dataset.mobTabPath);
+        switchView('notes');
+      }
     });
     document.getElementById('btn-open-shortcuts')?.addEventListener('click', () => {
       document.getElementById('modal-shortcuts')?.classList.remove('hidden');
@@ -812,6 +967,7 @@ window.ObsApp = (() => {
       if (e.key === 'Escape') {
         document.querySelectorAll('.modal:not(.hidden)').forEach((m) => m.classList.add('hidden'));
         closeAllPopovers();
+        closeMobileOverlays();
         return;
       }
       if (e.altKey && e.key.toLowerCase() === 'z') {

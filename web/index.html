@@ -11,7 +11,7 @@
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
-<body>
+<body data-view="notes">
   <div id="app" class="app-shell">
     <!-- Unified Left Sidebar (Linear / Notion style) -->
     <aside id="vault-sidebar" class="sidebar" aria-label="Навигация">
@@ -113,20 +113,45 @@
         <button type="button" class="btn small" id="btn-guest-unlock"><span data-icon="lock" data-icon-size="13"></span> Войти по PIN</button>
       </div>
 
-      <!-- Mobile Top Bar -->
+      <!-- Mobile Top Bar (Obsidian Android minimalist 3-icon header) -->
       <header class="mobile-topbar">
-        <button class="icon-btn" id="btn-open-sidebar" title="Меню и файлы">
-          <span data-icon="menu" data-icon-size="18"></span>
+        <button type="button" class="icon-btn mob-hdr-btn" id="btn-open-sidebar" title="Меню и файлы" aria-label="Меню и файлы">
+          <span data-icon="panelLeft" data-icon-size="20"></span>
         </button>
         <div class="mobile-title" id="mobile-header-title">Obsidian RS</div>
         <div class="mobile-top-actions">
-          <button class="icon-btn" id="btn-mobile-search" title="Поиск">
-            <span data-icon="search" data-icon-size="17"></span>
+          <button type="button" id="mobile-voice-rec-pill" class="voice-rec-pill hidden" title="Остановить запись">
+            <span class="rec-dot"></span>
+            <span id="mobile-voice-rec-timer">0:00</span>
           </button>
-          <button class="icon-btn" id="btn-mobile-daily" title="Сегодня">
-            <span data-icon="sun" data-icon-size="17"></span>
+          <div class="menu-anchor mobile-notes-only">
+            <button type="button" class="icon-btn mob-hdr-btn" id="btn-mobile-editor-more" title="Действия с заметкой" aria-label="Действия с заметкой">
+              <span data-icon="moreVertical" data-icon-size="20"></span>
+            </button>
+            <div id="mobile-note-menu" class="popover-menu mobile-note-menu hidden">
+              <div class="mobile-mode-row" role="group" aria-label="Режим редактора">
+                <button type="button" class="mobile-mode-pill active" data-mob-mode="notion">Блоки</button>
+                <button type="button" class="mobile-mode-pill" data-mob-mode="edit">MD</button>
+                <button type="button" class="mobile-mode-pill" data-mob-mode="split">Сплит</button>
+                <button type="button" class="mobile-mode-pill" data-mob-mode="preview">Чтение</button>
+              </div>
+              <div class="ctx-sep"></div>
+              <button type="button" data-mob-note-act="rename"><span data-icon="type" data-icon-size="15"></span> Переименовать</button>
+              <button type="button" data-mob-note-act="image"><span data-icon="image" data-icon-size="15"></span> Изображение</button>
+              <button type="button" data-mob-note-act="voice"><span data-icon="mic" data-icon-size="15"></span> Голосовая заметка</button>
+              <button type="button" data-mob-note-act="template"><span data-icon="layoutTemplate" data-icon-size="15"></span> Вставить шаблон</button>
+              <div class="ctx-sep"></div>
+              <button type="button" data-mob-note-act="save"><span data-icon="save" data-icon-size="15"></span> Сохранить</button>
+              <button type="button" data-mob-note-act="export"><span data-icon="download" data-icon-size="15"></span> Скачать (.md)</button>
+              <button type="button" data-mob-note-act="print"><span data-icon="printer" data-icon-size="15"></span> Печать / PDF</button>
+              <button type="button" data-mob-note-act="zen"><span data-icon="maximize" data-icon-size="15"></span> Фокус-режим</button>
+              <div class="ctx-sep"></div>
+              <button type="button" class="danger" data-mob-note-act="delete"><span data-icon="trash" data-icon-size="15"></span> Удалить заметку</button>
+            </div>
+          </div>
+          <button type="button" class="icon-btn mob-hdr-btn mobile-notes-only" id="btn-mobile-inspector" title="Свойства, связи и история" aria-label="Правая панель">
+            <span data-icon="panelRight" data-icon-size="20"></span>
           </button>
-          <span id="mobile-conn-dot" class="conn-dot online" title="Статус подключения"></span>
         </div>
       </header>
 
@@ -253,6 +278,12 @@
             </div>
 
             <aside id="inspector-panel" class="inspector-panel">
+              <div class="inspector-mobile-hdr">
+                <span>Свойства и связи</span>
+                <button type="button" class="icon-btn" id="btn-close-inspector-mobile" aria-label="Закрыть">
+                  <span data-icon="x" data-icon-size="18"></span>
+                </button>
+              </div>
               <div class="inspector-section">
                 <h4>Метаданные</h4>
                 <div id="note-stats" class="note-stats"></div>
@@ -733,24 +764,40 @@
       </section>
     </main>
 
-    <!-- Mobile Bottom Navigation Bar -->
-    <nav class="mobile-bottom-nav" aria-label="Мобильное меню">
-      <button class="mob-nav-btn active" data-view="notes">
-        <span data-icon="fileText" data-icon-size="18"></span><small>Заметки</small>
-      </button>
-      <button class="mob-nav-btn" data-view="calendar">
-        <span data-icon="calendar" data-icon-size="18"></span><small>Календарь</small>
-      </button>
-      <button class="mob-nav-btn" data-view="database">
-        <span data-icon="kanban" data-icon-size="18"></span><small>База</small>
-      </button>
-      <button class="mob-nav-btn" data-view="graph">
-        <span data-icon="network" data-icon-size="18"></span><small>Граф</small>
-      </button>
-      <button class="mob-nav-btn" data-view="sync">
-        <span data-icon="refresh" data-icon-size="18"></span><small>Синхр</small>
-      </button>
-    </nav>
+    <!-- Mobile Floating Bottom Dock (Obsidian Android style) -->
+    <div id="mobile-fab-dock" class="mobile-fab-dock" aria-label="Быстрые действия">
+      <div class="mobile-float-pill">
+        <button type="button" class="mob-pill-btn" id="btn-mobile-tabs" title="Открытые вкладки" aria-label="Открытые вкладки">
+          <span class="mob-tabs-badge" id="mobile-tabs-count">0</span>
+        </button>
+        <button type="button" class="mob-pill-btn" id="btn-mobile-search" title="Поиск и команды" aria-label="Поиск и команды">
+          <span data-icon="search" data-icon-size="20"></span>
+        </button>
+      </div>
+      <div class="mobile-fab-wrap">
+        <div id="mobile-fab-menu" class="mobile-fab-menu hidden" role="menu" aria-label="Создать">
+          <button type="button" data-fab-act="new-note"><span data-icon="filePlus" data-icon-size="17"></span> Новая заметка</button>
+          <button type="button" data-fab-act="daily"><span data-icon="sun" data-icon-size="17"></span> Заметка дня</button>
+          <button type="button" data-fab-act="event"><span data-icon="calendar" data-icon-size="17"></span> Событие в календаре</button>
+          <button type="button" data-fab-act="voice"><span data-icon="mic" data-icon-size="17"></span> Голосовая заметка</button>
+        </div>
+        <button type="button" class="mobile-fab" id="btn-mobile-fab" title="Создать" aria-label="Создать">
+          <span data-icon="plus" data-icon-size="24"></span>
+        </button>
+      </div>
+    </div>
+
+    <div id="mobile-sheet-backdrop" class="mobile-sheet-backdrop hidden"></div>
+    <div id="mobile-tabs-sheet" class="mobile-tabs-sheet hidden" role="dialog" aria-label="Открытые вкладки">
+      <div class="mobile-sheet-hdr">
+        <span>Открытые вкладки</span>
+        <div class="mobile-sheet-hdr-acts">
+          <button type="button" class="btn small" id="btn-mobile-tabs-new"><span data-icon="plus" data-icon-size="13"></span> Новая</button>
+          <button type="button" class="icon-btn" id="btn-close-tabs-sheet" aria-label="Закрыть"><span data-icon="x" data-icon-size="18"></span></button>
+        </div>
+      </div>
+      <div id="mobile-tabs-sheet-list" class="mobile-tabs-sheet-list"></div>
+    </div>
   </div>
 
   <!-- Mobile Keyboard Accessory Bar (grouped Obsidian Mobile style) -->

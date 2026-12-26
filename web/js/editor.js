@@ -42,8 +42,9 @@ window.ObsEditor = (() => {
 
     split.classList.remove('mode-notion', 'mode-edit', 'mode-split', 'mode-preview');
     split.classList.add(`mode-${mode}`);
-    document.querySelectorAll('.seg-btn[data-mode]').forEach((b) => {
-      b.classList.toggle('active', b.dataset.mode === mode);
+    document.querySelectorAll('.seg-btn[data-mode], .mobile-mode-pill[data-mob-mode]').forEach((b) => {
+      const m = b.dataset.mode || b.dataset.mobMode;
+      b.classList.toggle('active', m === mode);
     });
     localStorage.setItem('obs_editor_mode', mode);
 
@@ -85,7 +86,9 @@ window.ObsEditor = (() => {
     if (crumb) crumb.textContent = doc.meta.folder ? `${doc.meta.folder}/` : '';
     if (notionCrumb) notionCrumb.textContent = doc.meta.folder ? `Vault / ${doc.meta.folder}` : 'Vault';
     if (textarea) textarea.value = doc.content;
-    if (mobTitle) mobTitle.textContent = doc.meta.title;
+    if (mobTitle && (document.body.dataset.view || 'notes') === 'notes') {
+      mobTitle.textContent = doc.meta.title;
+    }
 
     window.ObsBlocks.loadMarkdown(doc.content, onBlocksChanged);
     renderPreviewAndInspector(true);
@@ -474,6 +477,8 @@ window.ObsEditor = (() => {
     const btn = document.getElementById('btn-record-voice');
     const pill = document.getElementById('voice-rec-pill');
     const timerEl = document.getElementById('voice-rec-timer');
+    const mobPill = document.getElementById('mobile-voice-rec-pill');
+    const mobTimerEl = document.getElementById('mobile-voice-rec-timer');
 
     if (mediaRecorder && mediaRecorder.state === 'recording') {
       mediaRecorder.stop();
@@ -509,6 +514,8 @@ window.ObsEditor = (() => {
         }
         if (pill) pill.classList.add('hidden');
         if (timerEl) timerEl.textContent = '0:00';
+        if (mobPill) mobPill.classList.add('hidden');
+        if (mobTimerEl) mobTimerEl.textContent = '0:00';
         const elapsedSec = Math.max(1, Math.round((Date.now() - recStartMs) / 1000));
         const durLabel = `${Math.floor(elapsedSec / 60)}:${String(elapsedSec % 60).padStart(2, '0')}`;
         const mime = mediaRecorder?.mimeType || 'audio/webm';
@@ -535,9 +542,13 @@ window.ObsEditor = (() => {
       }
       if (pill) pill.classList.remove('hidden');
       if (timerEl) timerEl.textContent = '0:00';
+      if (mobPill) mobPill.classList.remove('hidden');
+      if (mobTimerEl) mobTimerEl.textContent = '0:00';
       recTimerId = setInterval(() => {
         const s = Math.floor((Date.now() - recStartMs) / 1000);
-        if (timerEl) timerEl.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+        const label = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+        if (timerEl) timerEl.textContent = label;
+        if (mobTimerEl) mobTimerEl.textContent = label;
       }, 500);
     } catch (err) {
       recStream?.getTracks().forEach((t) => t.stop());
@@ -670,6 +681,7 @@ window.ObsEditor = (() => {
         Boolean(window.ObsBlocks?.isMenuOpen?.());
       const show = isMob && inNotes && inEditor;
       bar.classList.toggle('hidden', !show);
+      document.body.classList.toggle('mobile-bar-open', show);
       if (!show) closeSubmenu();
       document.body.classList.toggle('mkb-sub-open', show && Boolean(activeGroup));
     };
@@ -929,6 +941,7 @@ window.ObsEditor = (() => {
     });
     document.getElementById('btn-record-voice')?.addEventListener('click', toggleVoiceRecording);
     document.getElementById('voice-rec-pill')?.addEventListener('click', toggleVoiceRecording);
+    document.getElementById('mobile-voice-rec-pill')?.addEventListener('click', toggleVoiceRecording);
     document.getElementById('image-upload-input')?.addEventListener('change', (e) => {
       const file = e.target.files?.[0];
       if (file) uploadImageFile(file);
@@ -964,11 +977,22 @@ window.ObsEditor = (() => {
       }
     });
 
-    document.getElementById('btn-toggle-inspector')?.addEventListener('click', () => {
+    const toggleInspector = () => {
       const panel = document.getElementById('inspector-panel');
+      const backdrop = document.getElementById('sidebar-backdrop');
       if (!panel) return;
-      if (window.innerWidth <= 860) panel.classList.toggle('mobile-show');
-      else panel.classList.toggle('collapsed');
+      if (window.innerWidth <= 860) {
+        const open = panel.classList.toggle('mobile-show');
+        backdrop?.classList.toggle('hidden', !open);
+      } else {
+        panel.classList.toggle('collapsed');
+      }
+    };
+    document.getElementById('btn-toggle-inspector')?.addEventListener('click', toggleInspector);
+    document.getElementById('btn-mobile-inspector')?.addEventListener('click', toggleInspector);
+    document.getElementById('btn-close-inspector-mobile')?.addEventListener('click', () => {
+      document.getElementById('inspector-panel')?.classList.remove('mobile-show');
+      document.getElementById('sidebar-backdrop')?.classList.add('hidden');
     });
 
     document.getElementById('note-preview')?.addEventListener('click', (e) => {
