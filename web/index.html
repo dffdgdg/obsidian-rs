@@ -13,36 +13,29 @@
 </head>
 <body data-view="notes">
   <div id="app" class="app-shell">
-    <!-- Far-Left Activity Ribbon -->
+    <!-- Far-Left Activity Ribbon (secondary workspace views only) -->
     <nav id="app-ribbon" class="app-ribbon" aria-label="Разделы">
-      <button type="button" class="icon-btn ribbon-btn nav-item active" data-view="notes" title="Заметки" aria-label="Заметки">
-        <span data-icon="folder" data-icon-size="16"></span>
-      </button>
-      <button type="button" class="icon-btn ribbon-btn" id="btn-quick-switcher" title="Поиск и команды (Ctrl+K)" aria-label="Поиск">
-        <span data-icon="search" data-icon-size="16"></span>
-      </button>
-      <button type="button" class="icon-btn ribbon-btn nav-item" data-view="graph" title="Граф связей" aria-label="Граф связей">
-        <span data-icon="network" data-icon-size="16"></span>
+      <button type="button" class="icon-btn ribbon-btn nav-item" data-view="calendar" title="Календарь и графики друзей" aria-label="Календарь">
+        <span data-icon="calendar" data-icon-size="16"></span>
       </button>
       <button type="button" class="icon-btn ribbon-btn nav-item" data-view="database" title="База и Канбан" aria-label="База и Канбан">
         <span data-icon="kanban" data-icon-size="16"></span>
       </button>
-      <button type="button" class="icon-btn ribbon-btn nav-item" data-view="calendar" title="Календарь и графики друзей" aria-label="Календарь">
-        <span data-icon="calendar" data-icon-size="16"></span>
-      </button>
-      <div class="ribbon-sep" aria-hidden="true"></div>
-      <button type="button" class="icon-btn ribbon-btn" id="btn-daily-ribbon" title="Заметка дня (Сегодня)" aria-label="Заметка дня">
-        <span data-icon="sun" data-icon-size="16"></span>
+      <button type="button" class="icon-btn ribbon-btn nav-item" data-view="graph" title="Граф связей" aria-label="Граф связей">
+        <span data-icon="network" data-icon-size="16"></span>
       </button>
     </nav>
 
     <!-- Left File Explorer Sidebar -->
     <aside id="vault-sidebar" class="sidebar" aria-label="Файлы и панели">
       <div class="sidebar-header">
-        <div class="sidebar-tabs" role="tablist" aria-label="Вкладки панели">
-          <button type="button" class="subtab-btn active" data-side-tab="files">Файлы</button>
-          <button type="button" class="subtab-btn" data-side-tab="tags">Теги</button>
-          <button type="button" class="subtab-btn" data-side-tab="now">Свободны</button>
+        <div class="sidebar-nav-icons" role="tablist" aria-label="Навигация">
+          <button type="button" class="icon-btn nav-item active" data-view="notes" title="Заметки" aria-label="Заметки">
+            <span data-icon="folder" data-icon-size="16"></span>
+          </button>
+          <button type="button" class="icon-btn" id="btn-quick-switcher" title="Поиск и команды (Ctrl+K)" aria-label="Поиск">
+            <span data-icon="search" data-icon-size="15"></span>
+          </button>
         </div>
         <div class="sidebar-actions">
           <button type="button" class="icon-btn desktop-only" id="btn-toggle-sidebar-desktop" title="Свернуть панель (Ctrl+\)" aria-label="Свернуть панель">
@@ -61,9 +54,18 @@
         <button type="button" class="icon-btn" id="btn-new-folder" title="Новая папка" aria-label="Новая папка">
           <span data-icon="folderPlus" data-icon-size="15"></span>
         </button>
+        <button type="button" class="icon-btn" id="btn-daily-ribbon" title="Заметка дня (Сегодня)" aria-label="Заметка дня">
+          <span data-icon="sun" data-icon-size="15"></span>
+        </button>
         <button type="button" class="icon-btn" id="btn-toggle-folders" title="Свернуть или развернуть все папки" aria-label="Свернуть или развернуть папки">
           <span data-icon="chevronsUpDown" data-icon-size="14"></span>
         </button>
+      </div>
+
+      <div class="sidebar-tabs" role="tablist" aria-label="Вкладки панели">
+        <button type="button" class="subtab-btn active" data-side-tab="files">Файлы</button>
+        <button type="button" class="subtab-btn" data-side-tab="tags">Теги</button>
+        <button type="button" class="subtab-btn" data-side-tab="now">Свободны</button>
       </div>
 
       <div id="side-panel-files" class="side-panel active">
@@ -688,7 +690,7 @@
               <div class="settings-card" id="upd-card">
                 <div class="setting-row">
                   <div class="setting-info">
-                    <div class="setting-name">Версия <span id="upd-current-version">v2.0.1</span></div>
+                    <div class="setting-name">Версия <span id="upd-current-version">v2.0.2</span></div>
                     <div class="setting-desc" id="upd-status-box">Новые сборки проверяются через GitHub Releases</div>
                     <a href="https://github.com/dffdgdg/obsidian-rs/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer" class="setting-link">Список изменений</a>
                   </div>

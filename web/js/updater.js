@@ -1,5 +1,5 @@
 window.ObsUpdater = (() => {
-  const APP_VERSION = '2.0.1';
+  const APP_VERSION = '2.0.2';
   const REPO = 'dffdgdg/obsidian-rs';
   const AUTO_KEY = 'obs_auto_check_updates';
   const LAST_CHECK_KEY = 'obs_last_update_check';
