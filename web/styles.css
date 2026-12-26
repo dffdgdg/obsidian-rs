@@ -28,6 +28,8 @@
   --radius-lg: 12px;
   --tl-label-w: 156px;
   --sidebar-w: 252px;
+  --kb-offset: 0px;
+  --vv-height: 100dvh;
   --font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: "JetBrains Mono", "Fira Code", ui-monospace, Consolas, monospace;
 }
@@ -1753,4 +1755,84 @@ body.zen-mode .pane-preview > * { max-width: 760px; }
   .slash-menu, .block-context-menu { max-width: calc(100vw - 24px); }
   .toast-container { left: 12px; right: 12px; bottom: calc(64px + env(safe-area-inset-bottom)); align-items: center; }
   .toast { max-width: 100%; }
+
+  /* Obsidian-style Mobile Keyboard Accessory Bar & Docked Suggestion Sheets */
+  :root { --kb-bar-bottom: calc(54px + env(safe-area-inset-bottom)); }
+  body.mobile-kb-visible { --kb-bar-bottom: var(--kb-offset, 0px); }
+  .mobile-kb-bar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: var(--kb-bar-bottom);
+    height: 44px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 8px;
+    background: var(--bg-alt);
+    border-top: 1px solid var(--border-strong);
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    z-index: 132;
+  }
+  .mobile-kb-bar:not(.hidden) { display: flex; }
+  body.mobile-kb-visible .mobile-bottom-nav { display: none; }
+  .mobile-kb-bar::-webkit-scrollbar { display: none; }
+  .mkb-btn {
+    flex-shrink: 0;
+    min-width: 38px;
+    height: 34px;
+    padding: 0 8px;
+    border: none;
+    border-radius: 7px;
+    background: var(--bg-elev);
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    touch-action: manipulation;
+  }
+  .mkb-btn:active { background: var(--bg-active); }
+  .mkb-btn.mkb-accent { background: var(--accent-strong); color: #fff; }
+  .mkb-btn.mkb-hide-kb { margin-left: auto; background: transparent; color: var(--text-muted); }
+
+  .slash-menu.mobile-docked,
+  .autocomplete-popup.mobile-docked {
+    position: fixed !important;
+    left: 8px !important;
+    right: 8px !important;
+    top: auto !important;
+    bottom: calc(var(--kb-bar-bottom) + 50px) !important;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    max-height: min(44dvh, calc(var(--vv-height, 100dvh) - 130px)) !important;
+    border-radius: 12px !important;
+    padding: 6px !important;
+    z-index: 138 !important;
+    box-shadow: var(--shadow) !important;
+    overscroll-behavior: contain;
+  }
+  .slash-menu.mobile-docked .slash-item,
+  .autocomplete-popup.mobile-docked .ac-item {
+    min-height: 44px;
+    padding: 8px 10px;
+    touch-action: manipulation;
+  }
+  .autocomplete-popup:not(.floating-ac) {
+    position: fixed !important;
+    left: 8px !important;
+    right: 8px !important;
+    bottom: calc(var(--kb-bar-bottom) + 50px) !important;
+    max-height: 36dvh !important;
+    z-index: 138 !important;
+  }
+  .blk-content, .blk-view { min-height: 32px; }
+  .pane-notion { padding-bottom: 140px; }
+}
+
+@media (min-width: 861px) {
+  .mobile-kb-bar { display: none !important; }
 }

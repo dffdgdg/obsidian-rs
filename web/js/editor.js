@@ -594,8 +594,102 @@ window.ObsEditor = (() => {
     return uploadMediaFile(file, null);
   }
 
+  function setupMobileKeyboardBar() {
+    const bar = document.getElementById('mobile-kb-bar');
+    if (!bar) return;
+
+    const updateViewportVars = () => {
+      const vv = window.visualViewport;
+      if (!vv) {
+        document.documentElement.style.setProperty('--kb-offset', '0px');
+        document.documentElement.style.setProperty('--vv-height', `${window.innerHeight}px`);
+        return;
+      }
+      const kbOffset = Math.max(0, Math.round(window.innerHeight - (vv.height + vv.offsetTop)));
+      document.documentElement.style.setProperty('--kb-offset', `${kbOffset}px`);
+      document.documentElement.style.setProperty('--vv-height', `${Math.round(vv.height)}px`);
+      document.body.classList.toggle('mobile-kb-visible', kbOffset > 80);
+    };
+
+    const syncBarVisibility = () => {
+      updateViewportVars();
+      const isMob = window.innerWidth <= 860;
+      const inNotes = document.getElementById('view-notes')?.classList.contains('active');
+      const ae = document.activeElement;
+      const inEditor =
+        Boolean(ae && (ae.id === 'note-editor' || ae.dataset?.blkTa)) ||
+        Boolean(window.ObsBlocks?.isMenuOpen?.());
+      bar.classList.toggle('hidden', !(isMob && inNotes && inEditor));
+    };
+
+    window.visualViewport?.addEventListener('resize', syncBarVisibility);
+    window.visualViewport?.addEventListener('scroll', updateViewportVars);
+    window.addEventListener('resize', syncBarVisibility);
+    document.addEventListener('focusin', () => setTimeout(syncBarVisibility, 40));
+    document.addEventListener('focusout', () => setTimeout(syncBarVisibility, 180));
+
+    // Crucial: preventDefault on mousedown keeps mobile keyboard open & textarea focused!
+    bar.addEventListener('mousedown', (e) => e.preventDefault());
+    bar.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-mkb]');
+      if (!btn) return;
+      e.preventDefault();
+      const act = btn.dataset.mkb;
+
+      if (act === 'hidekb') {
+        window.ObsBlocks?.closeSlashMenu?.();
+        document.activeElement?.blur?.();
+        bar.classList.add('hidden');
+        return;
+      }
+
+      if (currentMode === 'notion') {
+        if (act === 'slash') window.ObsBlocks.toggleSlashFromToolbar(btn);
+        else if (['h1', 'h2', 'todo', 'bullet', 'numbered', 'quote'].includes(act)) {
+          window.ObsBlocks.transformActiveBlock(act);
+        } else if (act === 'bold') window.ObsBlocks.wrapActiveBlockSelection('**');
+        else if (act === 'italic') window.ObsBlocks.wrapActiveBlockSelection('*');
+        else if (act === 'strike') window.ObsBlocks.wrapActiveBlockSelection('~~');
+        else if (act === 'code') window.ObsBlocks.wrapActiveBlockSelection('`');
+        else if (act === 'wikilink') window.ObsBlocks.insertIntoActiveBlock('[[');
+        else if (act === 'tag') window.ObsBlocks.insertIntoActiveBlock('#');
+        else if (act === 'indent') window.ObsBlocks.indentActiveBlock(1);
+        else if (act === 'outdent') window.ObsBlocks.indentActiveBlock(-1);
+      } else {
+        if (act === 'slash') {
+          setMode('notion');
+          window.ObsBlocks.toggleSlashFromToolbar(btn);
+        } else if (act === 'h1') prefixLine('# ');
+        else if (act === 'h2') prefixLine('## ');
+        else if (act === 'todo') prefixLine('- [ ] ');
+        else if (act === 'bullet') prefixLine('- ');
+        else if (act === 'numbered') prefixLine('1. ');
+        else if (act === 'quote') prefixLine('> ');
+        else if (act === 'bold') wrapSelection('**');
+        else if (act === 'italic') wrapSelection('*');
+        else if (act === 'strike') wrapSelection('~~');
+        else if (act === 'code') wrapSelection('`');
+        else if (act === 'wikilink') insertTextAtCursor('[[');
+        else if (act === 'tag') insertTextAtCursor('#');
+        else if (act === 'indent') prefixLine('  ');
+        else if (act === 'outdent') {
+          const ta = getActiveTextarea();
+          if (ta) {
+            const ls = ta.value.lastIndexOf('\n', ta.selectionStart - 1) + 1;
+            if (ta.value.slice(ls, ls + 2) === '  ') {
+              ta.setRangeText('', ls, ls + 2, 'end');
+              ta.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+          }
+        }
+      }
+      setTimeout(syncBarVisibility, 30);
+    });
+  }
+
   function bindEvents() {
     window.ObsBlocks.bindEvents();
+    setupMobileKeyboardBar();
 
     const savedMode = localStorage.getItem('obs_editor_mode');
     if (savedMode) setMode(savedMode);
@@ -938,9 +1032,13 @@ window.ObsEditor = (() => {
     loadDocument,
     saveCurrent,
     setMode,
+    getMode: () => currentMode,
     isDirty: () => dirty,
     getCurrentDoc: () => currentDoc,
     getCurrentContent,
+    wrapSelection,
+    prefixLine,
+    insertTextAtCursor,
     bindEvents
   };
 })();

@@ -730,11 +730,20 @@ window.ObsBlocks = (() => {
     renderBlocks();
     const ta = containerEl?.querySelector(`textarea[data-blk-ta="${blockId}"]`);
     if (ta) {
-      ta.focus();
+      ta.focus({ preventScroll: false });
       const pos = caretPos === 'end' ? ta.value.length : Math.min(caretPos, ta.value.length);
-      ta.setSelectionRange(pos, pos);
+      try { ta.setSelectionRange(pos, pos); } catch {}
       autoGrow(ta);
+      if (window.innerWidth <= 860) {
+        setTimeout(() => {
+          try { ta.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch {}
+        }, 60);
+      }
     }
+  }
+
+  function isMobileViewport() {
+    return window.innerWidth <= 860;
   }
 
   // --- Slash Menu & Inline [[ / # Autocomplete ---
@@ -778,6 +787,15 @@ window.ObsBlocks = (() => {
       </div>`
       )
       .join('');
+
+    if (isMobileViewport()) {
+      menu.style.top = '';
+      menu.style.left = '';
+      menu.classList.add('mobile-docked');
+      menu.classList.remove('hidden');
+      return;
+    }
+    menu.classList.remove('mobile-docked');
 
     if (anchorEl) {
       const rect = anchorEl.getBoundingClientRect();
@@ -925,8 +943,15 @@ window.ObsBlocks = (() => {
       return;
     }
     const rect = ta.getBoundingClientRect();
-    popup.style.top = `${Math.min(window.innerHeight - 210, rect.bottom + 4)}px`;
-    popup.style.left = `${Math.min(window.innerWidth - 270, Math.max(12, rect.left))}px`;
+    if (isMobileViewport()) {
+      popup.style.top = '';
+      popup.style.left = '';
+      popup.classList.add('mobile-docked');
+    } else {
+      popup.classList.remove('mobile-docked');
+      popup.style.top = `${Math.min(window.innerHeight - 210, rect.bottom + 4)}px`;
+      popup.style.left = `${Math.min(window.innerWidth - 270, Math.max(12, rect.left))}px`;
+    }
     popup.innerHTML = acState.items
       .map(
         (it, i) =>
@@ -1586,15 +1611,27 @@ window.ObsBlocks = (() => {
       }
     });
 
-    // Click inside Slash Menu / Block Autocomplete / Bubble / Context Menu
-    document.getElementById('slash-menu')?.addEventListener('click', (e) => {
+    // Prevent touch/mouse blur on floating suggestion menus so mobile keyboard stays open
+    const slashEl = document.getElementById('slash-menu');
+    slashEl?.addEventListener('mousedown', (e) => e.preventDefault());
+    slashEl?.addEventListener('click', (e) => {
       const item = e.target.closest('[data-slash-cmd]');
-      if (item) applySlashCommand(item.dataset.slashCmd);
+      if (item) {
+        e.preventDefault();
+        e.stopPropagation();
+        applySlashCommand(item.dataset.slashCmd);
+      }
     });
 
-    document.getElementById('block-ac-popup')?.addEventListener('click', (e) => {
+    const bacEl = document.getElementById('block-ac-popup');
+    bacEl?.addEventListener('mousedown', (e) => e.preventDefault());
+    bacEl?.addEventListener('click', (e) => {
       const item = e.target.closest('[data-bac-idx]');
-      if (item) applyBlockAc(Number(item.dataset.bacIdx));
+      if (item) {
+        e.preventDefault();
+        e.stopPropagation();
+        applyBlockAc(Number(item.dataset.bacIdx));
+      }
     });
 
     document.getElementById('selection-bubble')?.addEventListener('click', (e) => {
@@ -1628,10 +1665,11 @@ window.ObsBlocks = (() => {
       renderBlocks();
     });
 
-    // Global click outside closes floating menus
+    // Global click outside closes floating menus (never fight mobile keyboard bar!)
     document.addEventListener('mousedown', (e) => {
       if (
         !e.target.closest('#slash-menu') &&
+        !e.target.closest('#mobile-kb-bar') &&
         !e.target.closest('[data-blk-add]') &&
         !e.target.closest('#btn-append-block') &&
         !e.target.closest('[data-md-slash]')
@@ -1657,12 +1695,87 @@ window.ObsBlocks = (() => {
     });
   }
 
+  function ensureActiveOrAppendBlock() {
+    let b = activeBlockId ? docState.blocks.find((x) => x.id === activeBlockId) : null;
+    if (!b) {
+      b = docState.blocks[docState.blocks.length - 1];
+    }
+    if (!b) {
+      b = makeBlock('paragraph', { text: '' });
+      docState.blocks.push(b);
+      notifyChanged();
+    }
+    focusBlock(b.id, 'end');
+    return b;
+  }
+
+  function toggleSlashFromToolbar(anchorEl) {
+    if (slashState.open) {
+      closeSlashMenu();
+      return;
+    }
+    const b = ensureActiveOrAppendBlock();
+    const ta = containerEl?.querySelector(`textarea[data-blk-ta="${b.id}"]`);
+    openSlashMenu(b.id, ta || anchorEl, '', -1);
+  }
+
+  function transformActiveBlock(type) {
+    const b = ensureActiveOrAppendBlock();
+    b.type = b.type === type ? 'paragraph' : type;
+    if (b.type === 'todo') b.checked = false;
+    notifyChanged();
+    focusBlock(b.id, 'end');
+  }
+
+  function indentActiveBlock(delta) {
+    const b = ensureActiveOrAppendBlock();
+    if (!['todo', 'bullet', 'numbered'].includes(b.type)) {
+      if (delta > 0) b.type = 'bullet';
+    }
+    b.indent = Math.max(0, Math.min(4, (b.indent || 0) + delta));
+    notifyChanged();
+    focusBlock(b.id, 'end');
+  }
+
+  function wrapActiveBlockSelection(wrapStr) {
+    const b = ensureActiveOrAppendBlock();
+    const ta = containerEl?.querySelector(`textarea[data-blk-ta="${b.id}"]`);
+    if (!ta) return;
+    const s = ta.selectionStart;
+    const en = ta.selectionEnd;
+    const sel = ta.value.slice(s, en) || 'текст';
+    ta.setRangeText(`${wrapStr}${sel}${wrapStr}`, s, en, 'select');
+    b.text = ta.value;
+    autoGrow(ta);
+    notifyChanged();
+    ta.focus();
+  }
+
+  function insertIntoActiveBlock(text) {
+    const b = ensureActiveOrAppendBlock();
+    const ta = containerEl?.querySelector(`textarea[data-blk-ta="${b.id}"]`);
+    if (!ta) return;
+    const s = ta.selectionStart;
+    ta.setRangeText(text, s, ta.selectionEnd, 'end');
+    b.text = ta.value;
+    autoGrow(ta);
+    checkBlockAutocomplete(b.id, ta);
+    notifyChanged();
+    ta.focus();
+  }
+
   return {
     parseMarkdownToDoc,
     serializeDocToMarkdown,
     loadMarkdown,
     getMarkdown,
     openSlashMenu,
+    closeSlashMenu,
+    toggleSlashFromToolbar,
+    transformActiveBlock,
+    indentActiveBlock,
+    wrapActiveBlockSelection,
+    insertIntoActiveBlock,
     isMenuOpen: () => Boolean(slashState.open || acState.open || blockMenuId),
     bindEvents
   };
