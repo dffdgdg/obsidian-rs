@@ -122,6 +122,7 @@ window.ObsApp = (() => {
   }
 
   function closeMobileSidebar() {
+    document.getElementById('app-ribbon')?.classList.remove('open');
     document.getElementById('vault-sidebar')?.classList.remove('open');
     document.getElementById('inspector-panel')?.classList.remove('mobile-show');
     document.getElementById('sidebar-backdrop')?.classList.add('hidden');
@@ -129,6 +130,7 @@ window.ObsApp = (() => {
 
   function openMobileSidebar() {
     closeMobileOverlays();
+    document.getElementById('app-ribbon')?.classList.add('open');
     document.getElementById('vault-sidebar')?.classList.add('open');
     document.getElementById('sidebar-backdrop')?.classList.remove('hidden');
   }
@@ -805,9 +807,11 @@ window.ObsApp = (() => {
         document.body.classList.add('resizing-sidebar');
         resizer.setPointerCapture?.(e.pointerId);
       });
+      const getRibbonW = () => document.getElementById('app-ribbon')?.getBoundingClientRect().width || 0;
       window.addEventListener('pointermove', (e) => {
         if (!dragging) return;
-        if (e.clientX < 130) {
+        const sbX = e.clientX - getRibbonW();
+        if (sbX < 130) {
           dragging = false;
           document.body.classList.remove('resizing-sidebar');
           if (dragPointerId !== null) resizer.releasePointerCapture?.(dragPointerId);
@@ -815,14 +819,14 @@ window.ObsApp = (() => {
           collapseDesktopSidebar();
           return;
         }
-        applyW(e.clientX);
+        applyW(sbX);
       });
       window.addEventListener('pointerup', (e) => {
         if (!dragging) return;
         dragging = false;
         dragPointerId = null;
         document.body.classList.remove('resizing-sidebar');
-        const finalW = applyW(e.clientX);
+        const finalW = applyW(e.clientX - getRibbonW());
         localStorage.setItem('obs_sidebar_w', String(finalW));
       });
       resizer.addEventListener('dblclick', () => {
@@ -1636,7 +1640,7 @@ function initTauriWindowControls() {
     appWin.onResized?.(() => syncMaxIcon());
     syncMaxIcon();
 
-    const dragBarSelector = '.tabs-bar, .sidebar-header, .inspector-tabs, .view-header';
+    const dragBarSelector = '.tabs-bar, .sidebar-header, .inspector-tabs, .view-header, .app-ribbon';
     document.addEventListener('mousedown', (e) => {
       if (e.button !== 0 || e.detail === 2) return;
       const bar = e.target.closest(dragBarSelector);

@@ -28,6 +28,7 @@
   --radius-lg: 12px;
   --tl-label-w: 156px;
   --sidebar-w: 252px;
+  --ribbon-w: 42px;
   --editor-font-size: 14.5px;
   --editor-max-w: 720px;
   --kb-offset: 0px;
@@ -108,7 +109,53 @@ code {
   background: var(--bg);
 }
 
-/* Unified Left Sidebar (Linear / Notion style) */
+/* Far-Left Activity Ribbon */
+.app-ribbon {
+  width: var(--ribbon-w);
+  background: var(--bg-alt);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 0;
+  flex-shrink: 0;
+  z-index: 32;
+}
+.ribbon-btn,
+.app-ribbon .nav-item {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  gap: 0;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--text-muted);
+  border-radius: var(--radius-sm);
+}
+.ribbon-btn:hover,
+.app-ribbon .nav-item:hover { background: var(--bg-hover); color: var(--text); }
+.app-ribbon .nav-item.active { background: var(--bg-active); color: var(--accent); }
+.app-ribbon .nav-item.active::before {
+  content: "";
+  position: absolute;
+  left: -6px;
+  top: 6px;
+  bottom: 6px;
+  width: 2px;
+  border-radius: 0 2px 2px 0;
+  background: var(--accent);
+}
+.ribbon-sep {
+  width: 18px;
+  height: 1px;
+  background: var(--border);
+  margin: 4px 0;
+  flex-shrink: 0;
+}
+
+/* Left File Explorer Sidebar */
 .sidebar {
   width: var(--sidebar-w);
   background: var(--bg-alt);
@@ -159,14 +206,26 @@ body.resizing-sidebar .sidebar { transition: none !important; }
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
 }
-.sidebar-nav-icons, .sidebar-actions { display: flex; align-items: center; gap: 2px; }
-.sidebar-nav-icons .nav-item { position: relative; width: 28px; height: 28px; padding: 0; gap: 0; justify-content: center; flex-shrink: 0; color: var(--text-muted); }
-.sidebar-nav-icons .nav-item.active { background: var(--bg-active); color: var(--accent); }
-.sidebar-nav-icons .nav-item.active::before { display: none; }
+.sidebar-actions { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
+.sidebar-header .sidebar-tabs {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  gap: 2px;
+  align-items: center;
+}
+.sidebar-header .subtab-btn {
+  flex: 0 1 auto;
+  height: 25px;
+  padding: 0 6px;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
 .sidebar-action-row {
   display: flex;
   align-items: center;
-  gap: 2px;
+  justify-content: center;
+  gap: 4px;
   height: 34px;
   padding: 0 8px;
   flex-shrink: 0;
@@ -631,7 +690,9 @@ textarea:focus { border-color: var(--border-strong); }
   font-size: 12.5px;
   flex-shrink: 0;
 }
-body.guest-mode .sidebar-nav .nav-item:not([data-view="calendar"]),
+body.guest-mode .app-ribbon .nav-item:not([data-view="calendar"]),
+body.guest-mode #btn-daily-ribbon,
+body.guest-mode #btn-quick-switcher,
 body.guest-mode #btn-plan-self,
 body.guest-mode #btn-cal-more { display: none; }
 body.serverless-mode .pc-only-card { display: none !important; }
@@ -2166,6 +2227,7 @@ body.tauri-app .settings-modal { padding-top: 44px; }
 .shortcut-row:last-child { border-bottom: none; }
 
 /* Zen Focus Mode */
+body.zen-mode .app-ribbon,
 body.zen-mode .sidebar,
 body.zen-mode .inspector-panel,
 body.zen-mode .tabs-bar,
@@ -2229,7 +2291,7 @@ body.tauri-app .sidebar-header { height: 37px; border-bottom: 1px solid var(--bo
 
 /* Print Styles */
 @media print {
-  .sidebar, .mobile-topbar, .mobile-bottom-nav, .tabs-bar,
+  .app-ribbon, .sidebar, .mobile-topbar, .mobile-bottom-nav, .tabs-bar,
   .editor-toolbar, .md-quickbar, .inspector-panel, .editor-statusbar,
   .blk-gutter, .notion-canvas-footer, .props-actions, .guest-banner,
   .toast-container, .modal, .backdrop { display: none !important; }
@@ -2326,18 +2388,31 @@ body.tauri-app .sidebar-header { height: 37px; border-bottom: 1px solid var(--bo
     font-weight: 600;
   }
 
+  .app-ribbon {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 44px;
+    padding-top: calc(8px + env(safe-area-inset-top));
+    padding-bottom: calc(8px + env(safe-area-inset-bottom));
+    transform: translateX(-100%);
+    transition: transform 0.2s ease;
+    z-index: 42;
+  }
+  .app-ribbon.open { transform: translateX(0); }
   .sidebar-resizer { display: none !important; }
   .sidebar {
     position: fixed;
     top: 0;
     bottom: 0;
-    left: 0;
-    width: 82vw;
-    max-width: 300px;
+    left: 44px;
+    width: calc(min(86vw, 320px) - 44px);
+    max-width: 276px;
     height: 100dvh;
     padding-top: env(safe-area-inset-top);
     padding-bottom: env(safe-area-inset-bottom);
-    transform: translateX(-100%);
+    transform: translateX(calc(-100% - 44px));
     transition: transform 0.2s ease;
     z-index: 40;
   }

@@ -524,7 +524,7 @@ mod tests {
         assert_eq!(health.status(), 200);
         let index = client.get(format!("{base}/")).send().await.unwrap();
         assert_eq!(index.status(), 200);
-        assert!(index.text().await.unwrap().contains("Obsidian RS"));
+        assert!(index.text().await.unwrap().contains("Tempo"));
 
         // 2) Create note, verify backlinks & rename updating links
         let (st_save, _) = post_json(
