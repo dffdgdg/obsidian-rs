@@ -790,7 +790,55 @@ body.serverless-mode .pc-only-card { display: none !important; }
 }
 .tab-close:hover { opacity: 1; background: var(--bg-hover); }
 
-/* Empty State */
+/* Empty State & New Tab Menu Screen (Obsidian-inspired calm launcher) */
+.new-tab-screen {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--bg);
+}
+.new-tab-topbar {
+  height: 38px;
+  display: flex;
+  align-items: center;
+  padding: 0 16px;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  flex-shrink: 0;
+}
+.new-tab-center {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+.new-tab-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  max-width: 268px;
+}
+.new-tab-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 40px;
+  padding: 0 14px;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+.new-tab-pill:hover { background: var(--bg-elev); border-color: var(--border-strong); }
+.nt-left { display: inline-flex; align-items: center; gap: 10px; }
+.nt-left svg { color: var(--text-secondary); }
 .empty-state { flex: 1; display: grid; place-items: center; padding: 24px; }
 .empty-card { max-width: 400px; text-align: center; }
 .empty-ico { color: var(--text-muted); margin-bottom: 10px; }

@@ -174,6 +174,36 @@
           </button>
         </div>
 
+        <div id="new-tab-screen" class="new-tab-screen hidden">
+          <div class="new-tab-topbar">
+            <span class="new-tab-title-lbl">Новая вкладка</span>
+          </div>
+          <div class="new-tab-center">
+            <div class="new-tab-actions">
+              <button type="button" class="new-tab-pill" data-nt-act="new-note">
+                <span class="nt-left"><span data-icon="filePlus" data-icon-size="16"></span> Новая заметка</span>
+                <kbd class="kbd-hint">Ctrl + N</kbd>
+              </button>
+              <button type="button" class="new-tab-pill" data-nt-act="daily">
+                <span class="nt-left"><span data-icon="sun" data-icon-size="16"></span> Заметка дня</span>
+              </button>
+              <button type="button" class="new-tab-pill" data-nt-act="calendar">
+                <span class="nt-left"><span data-icon="calendar" data-icon-size="16"></span> Календарь</span>
+              </button>
+              <button type="button" class="new-tab-pill" data-nt-act="database">
+                <span class="nt-left"><span data-icon="kanban" data-icon-size="16"></span> База и Канбан</span>
+              </button>
+              <button type="button" class="new-tab-pill" data-nt-act="graph">
+                <span class="nt-left"><span data-icon="network" data-icon-size="16"></span> Граф связей</span>
+              </button>
+              <button type="button" class="new-tab-pill" data-nt-act="search">
+                <span class="nt-left"><span data-icon="search" data-icon-size="16"></span> Перейти к файлу</span>
+                <kbd class="kbd-hint">Ctrl + K</kbd>
+              </button>
+            </div>
+          </div>
+        </div>
+
         <div id="note-empty-state" class="empty-state hidden">
           <div class="empty-card">
             <div class="empty-ico" data-icon="sparkles" data-icon-size="32"></div>
@@ -795,7 +825,7 @@
 
           <div class="card" id="upd-card">
             <h3 class="card-h3-ico"><span data-icon="refresh" data-icon-size="16"></span> Обновления приложения</h3>
-            <p class="muted">Текущая версия: <strong id="upd-current-version">v1.0.4</strong>. Новые сборки проверяются автоматически через GitHub Releases.</p>
+            <p class="muted">Текущая версия: <strong id="upd-current-version">v1.1.0</strong>. Новые сборки проверяются автоматически через GitHub Releases.</p>
             <div id="upd-status-box" class="git-status-box">Нажмите «Проверить обновления»</div>
             <label class="checkbox-inline" style="margin-top:10px;">
               <input type="checkbox" id="upd-auto-check" checked /> Проверять обновления при запуске

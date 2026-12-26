@@ -249,31 +249,46 @@ window.ObsApp = (() => {
       .join('');
   }
 
+  const NEW_TAB_PATH = '__new_tab__';
+
+  function openNewTabScreen() {
+    if (!openTabs.includes(NEW_TAB_PATH)) openTabs.push(NEW_TAB_PATH);
+    activeNotePath = NEW_TAB_PATH;
+    document.getElementById('new-tab-screen')?.classList.remove('hidden');
+    document.getElementById('note-workspace')?.classList.add('hidden');
+    document.getElementById('note-empty-state')?.classList.add('hidden');
+    renderTabs();
+    renderTreeFromMeta();
+    closeMobileSidebar();
+  }
+
   function renderTabs() {
     const bar = document.getElementById('tabs-bar');
     if (bar) {
       const tabsHtml = openTabs
         .map((path) => {
-          const title = path.split('/').pop().replace(/\.md$/i, '');
+          const isNew = path === NEW_TAB_PATH;
+          const title = isNew ? 'Новая вкладка' : path.split('/').pop().replace(/\.md$/i, '');
           const activeCls = path === activeNotePath ? 'active' : '';
           return `
-            <div class="tab-item ${activeCls}" data-tab-path="${path}" draggable="true" title="Перетащите вкладку на редактор, чтобы открыть рядом">
-              ${window.ObsIcons.svg('fileText', 12)}
+            <div class="tab-item ${activeCls}" data-tab-path="${path}" draggable="${isNew ? 'false' : 'true'}" title="${isNew ? 'Новая вкладка' : 'Перетащите вкладку на редактор, чтобы открыть рядом'}">
+              ${window.ObsIcons.svg(isNew ? 'plus' : 'fileText', 12)}
               <span class="tab-title">${window.ObsMarkdown.escHtml(title)}</span>
               <button class="tab-close" data-close-tab="${path}" title="Закрыть">${window.ObsIcons.svg('x', 12)}</button>
             </div>`;
         })
         .join('');
-      bar.innerHTML = `${tabsHtml}<button type="button" class="tab-add-btn" id="btn-tab-new" title="Новая заметка">${window.ObsIcons.svg('plus', 14)}</button>`;
+      bar.innerHTML = `${tabsHtml}<button type="button" class="tab-add-btn" id="btn-tab-new" title="Новая вкладка">${window.ObsIcons.svg('plus', 14)}</button>`;
     }
     const badge = document.getElementById('mobile-tabs-count');
-    if (badge) badge.textContent = String(openTabs.length);
+    if (badge) badge.textContent = String(openTabs.filter((t) => t !== NEW_TAB_PATH).length);
     const sheetList = document.getElementById('mobile-tabs-sheet-list');
     if (sheetList) {
-      if (openTabs.length === 0) {
+      const realTabs = openTabs.filter((t) => t !== NEW_TAB_PATH);
+      if (realTabs.length === 0) {
         sheetList.innerHTML = '<div class="muted" style="padding:12px;">Нет открытых вкладок</div>';
       } else {
-        sheetList.innerHTML = openTabs
+        sheetList.innerHTML = realTabs
           .map((path) => {
             const title = path.split('/').pop().replace(/\.md$/i, '');
             const folder = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
@@ -307,13 +322,25 @@ window.ObsApp = (() => {
   }
 
   async function openNote(path, { skipHistory = false } = {}) {
+    if (path === NEW_TAB_PATH) {
+      openNewTabScreen();
+      return;
+    }
     const doc = await fetchNoteDoc(path);
     if (!doc) {
       showToast(`Заметка не найдена: ${path}`);
       return;
     }
+    const prevActive = activeNotePath;
     activeNotePath = doc.meta.path;
-    if (!openTabs.includes(activeNotePath)) openTabs.push(activeNotePath);
+    document.getElementById('new-tab-screen')?.classList.add('hidden');
+    if (!openTabs.includes(activeNotePath)) {
+      const ntIdx = prevActive === NEW_TAB_PATH ? openTabs.indexOf(NEW_TAB_PATH) : -1;
+      if (ntIdx !== -1) openTabs[ntIdx] = activeNotePath;
+      else openTabs.push(activeNotePath);
+    } else if (prevActive === NEW_TAB_PATH) {
+      openTabs = openTabs.filter((t) => t !== NEW_TAB_PATH);
+    }
     if (!skipHistory) pushNavHistory(activeNotePath);
     else updateNavButtons();
     renderTabs();
@@ -1045,7 +1072,7 @@ window.ObsApp = (() => {
 
     document.getElementById('tabs-bar')?.addEventListener('click', (e) => {
       if (e.target.closest('#btn-tab-new')) {
-        promptNewNote();
+        openNewTabScreen();
         return;
       }
       const closeBtn = e.target.closest('[data-close-tab]');
@@ -1055,20 +1082,41 @@ window.ObsApp = (() => {
         openTabs = openTabs.filter((t) => t !== p);
         if (activeNotePath === p) {
           activeNotePath = openTabs[openTabs.length - 1] || null;
-          if (activeNotePath) openNote(activeNotePath);
-          else window.ObsEditor.loadDocument(null);
+          if (activeNotePath === NEW_TAB_PATH) openNewTabScreen();
+          else if (activeNotePath) openNote(activeNotePath);
+          else {
+            document.getElementById('new-tab-screen')?.classList.add('hidden');
+            window.ObsEditor.loadDocument(null);
+          }
         }
         renderTabs();
         return;
       }
       const tab = e.target.closest('.tab-item[data-tab-path]');
       if (tab) {
-        if (e.altKey || e.ctrlKey || e.metaKey) {
-          window.ObsSplit?.openInSplit?.(tab.dataset.tabPath);
+        const tp = tab.dataset.tabPath;
+        if (tp === NEW_TAB_PATH) {
+          openNewTabScreen();
           return;
         }
-        openNote(tab.dataset.tabPath);
+        if (e.altKey || e.ctrlKey || e.metaKey) {
+          window.ObsSplit?.openInSplit?.(tp);
+          return;
+        }
+        openNote(tp);
       }
+    });
+
+    document.getElementById('new-tab-screen')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-nt-act]');
+      if (!btn) return;
+      const act = btn.dataset.ntAct;
+      if (act === 'new-note') promptNewNote();
+      else if (act === 'daily') openDailyNote();
+      else if (act === 'calendar') switchView('calendar');
+      else if (act === 'database') switchView('database');
+      else if (act === 'graph') switchView('graph');
+      else if (act === 'search') openQuickSwitcher();
     });
 
     document.getElementById('sidebar-search-input')?.addEventListener('input', (e) => {
@@ -1146,6 +1194,9 @@ window.ObsApp = (() => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         openQuickSwitcher();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n') {
+        e.preventDefault();
+        promptNewNote();
       } else if ((e.ctrlKey || e.metaKey) && e.key === '\\') {
         e.preventDefault();
         toggleDesktopSidebar();

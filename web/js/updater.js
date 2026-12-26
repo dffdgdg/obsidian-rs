@@ -1,5 +1,5 @@
 window.ObsUpdater = (() => {
-  const APP_VERSION = '1.0.4';
+  const APP_VERSION = '1.1.0';
   const REPO = 'dffdgdg/obsidian-rs';
   const AUTO_KEY = 'obs_auto_check_updates';
   const LAST_CHECK_KEY = 'obs_last_update_check';
@@ -130,25 +130,25 @@ window.ObsUpdater = (() => {
     });
     if (!resp.ok) throw new Error(`GitHub API: ${resp.status}`);
     const releases = await resp.json();
-    const suffix = kind === 'desktop' ? '-desktop' : '-android';
-    const matching = (releases || []).filter((r) => !r.draft && !r.prerelease && String(r.tag_name || '').endsWith(suffix));
-    matching.sort((a, b) => compareSemver(b.tag_name, a.tag_name));
+    const assetMatch = (r) => {
+      const assets = r.assets || [];
+      if (kind === 'desktop') {
+        const exe = assets.find((a) => String(a.name).endsWith('.exe'));
+        const msi = assets.find((a) => String(a.name).endsWith('.msi'));
+        return exe?.browser_download_url || msi?.browser_download_url || null;
+      }
+      const apk = assets.find((a) => String(a.name).endsWith('.apk'));
+      return apk?.browser_download_url || null;
+    };
+    const matching = (releases || [])
+      .filter((r) => !r.draft && !r.prerelease && assetMatch(r))
+      .sort((a, b) => compareSemver(b.tag_name, a.tag_name));
     const best = matching[0];
     if (!best) return null;
-    const assets = best.assets || [];
-    let assetUrl = best.html_url;
-    if (kind === 'desktop') {
-      const exe = assets.find((a) => String(a.name).endsWith('.exe'));
-      const msi = assets.find((a) => String(a.name).endsWith('.msi'));
-      assetUrl = exe?.browser_download_url || msi?.browser_download_url || best.html_url;
-    } else {
-      const apk = assets.find((a) => String(a.name).endsWith('.apk'));
-      assetUrl = apk?.browser_download_url || best.html_url;
-    }
     return {
       tag: best.tag_name,
       version: String(best.tag_name).replace(/^v/i, '').replace(/-(desktop|android)$/i, ''),
-      url: assetUrl
+      url: assetMatch(best) || best.html_url
     };
   }
 
