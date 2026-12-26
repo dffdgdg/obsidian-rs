@@ -1,4 +1,4 @@
-const CACHE_NAME = 'obsidian-rs-shell-v30';
+const CACHE_NAME = 'obsidian-rs-shell-v31';
 const SHELL_ASSETS = [
   './',
   './index.html',

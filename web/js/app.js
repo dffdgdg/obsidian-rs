@@ -72,8 +72,32 @@ window.ObsApp = (() => {
     document.getElementById('inspector-panel')?.classList.remove('mobile-show');
   }
 
+  function closeSettingsModal() {
+    document.getElementById('view-sync')?.classList.add('hidden');
+  }
+
+  function openSettingsModal() {
+    closeMobileOverlays();
+    document.getElementById('vault-sidebar')?.classList.remove('open');
+    document.getElementById('sidebar-backdrop')?.classList.add('hidden');
+    const modal = document.getElementById('view-sync');
+    modal?.classList.remove('hidden');
+    const themeSel = document.getElementById('set-theme-select');
+    if (themeSel) themeSel.value = document.documentElement.getAttribute('data-theme') || 'dark';
+    const zenCb = document.getElementById('set-zen-toggle');
+    if (zenCb) zenCb.checked = document.body.classList.contains('zen-mode');
+    const modeSel = document.getElementById('set-editor-mode');
+    if (modeSel) modeSel.value = window.ObsEditor?.getMode?.() || 'notion';
+    window.ObsSync.initSyncView();
+  }
+
   function switchView(viewName) {
-    if (viewName !== 'sync') lastNonSettingsView = viewName;
+    if (viewName === 'sync') {
+      openSettingsModal();
+      return;
+    }
+    closeSettingsModal();
+    lastNonSettingsView = viewName;
     document.body.dataset.view = viewName;
     closeMobileOverlays();
     document.getElementById('sidebar-backdrop')?.classList.add('hidden');
@@ -95,15 +119,6 @@ window.ObsApp = (() => {
     if (viewName === 'graph') window.ObsGraph.loadAndRender();
     if (viewName === 'database') window.ObsDatabase.loadAndRender();
     if (viewName === 'calendar') window.ObsCalendar.refreshData();
-    if (viewName === 'sync') {
-      const themeSel = document.getElementById('set-theme-select');
-      if (themeSel) themeSel.value = document.documentElement.getAttribute('data-theme') || 'dark';
-      const zenCb = document.getElementById('set-zen-toggle');
-      if (zenCb) zenCb.checked = document.body.classList.contains('zen-mode');
-      const modeSel = document.getElementById('set-editor-mode');
-      if (modeSel) modeSel.value = window.ObsEditor?.getMode?.() || 'notion';
-      window.ObsSync.initSyncView();
-    }
   }
 
   function closeMobileSidebar() {
@@ -1039,8 +1054,13 @@ window.ObsApp = (() => {
       const jump = e.target.closest('[data-jump-set-tab]');
       if (jump) openSettingsTab(jump.dataset.jumpSetTab);
     });
-    document.getElementById('btn-settings-close')?.addEventListener('click', () => {
-      switchView(lastNonSettingsView || 'notes');
+    document.getElementById('btn-open-settings')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openSettingsModal();
+    });
+    document.getElementById('btn-settings-close')?.addEventListener('click', closeSettingsModal);
+    document.getElementById('view-sync')?.addEventListener('click', (e) => {
+      if (e.target === e.currentTarget) closeSettingsModal();
     });
     document.getElementById('btn-set-open-trash')?.addEventListener('click', () => {
       document.getElementById('btn-open-trash')?.click();
@@ -1289,6 +1309,7 @@ window.ObsApp = (() => {
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         document.querySelectorAll('.modal:not(.hidden)').forEach((m) => m.classList.add('hidden'));
+        closeSettingsModal();
         closeAllPopovers();
         closeMobileOverlays();
         return;

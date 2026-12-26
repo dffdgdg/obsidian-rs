@@ -264,24 +264,34 @@ body.resizing-sidebar .sidebar { transition: none !important; }
   justify-content: space-between;
   gap: 6px;
   height: 40px;
-  padding: 0 8px 0 6px;
+  padding: 0 8px;
   border-top: 1px solid var(--border);
   flex-shrink: 0;
 }
-.sidebar-settings-btn {
-  flex: 1;
-  min-width: 0;
-  height: 28px;
-  padding: 0 8px;
-  gap: 7px;
-  font-size: 12.5px;
+.sidebar-footer-left { display: flex; align-items: center; gap: 6px; }
+.sidebar-settings-ico { position: relative; width: 28px; height: 28px; color: var(--text-secondary); }
+.sidebar-settings-ico:hover { color: var(--text); }
+.badge-dot {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: var(--amber);
+  color: #111;
+  font-size: 9px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  line-height: 1;
 }
 .conn-pill-dot {
   width: 7px;
   height: 7px;
   border-radius: 50%;
   flex-shrink: 0;
-  margin-right: 4px;
 }
 .conn-pill-dot.online { background: var(--green); }
 .conn-pill-dot.offline { background: var(--amber); }
@@ -1905,8 +1915,41 @@ body.serverless-mode .pc-only-card { display: none !important; }
 .sync-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 12px; padding: 16px 18px; overflow-y: auto; flex: 1; align-content: start; }
 .sync-stack { display: flex; flex-direction: column; gap: 14px; }
 
-/* Obsidian-style Two-Column Settings Panel */
-.settings-top-header { height: 37px; min-height: 37px; padding: 0 14px; background: var(--bg-alt); }
+/* Obsidian-style Centered Modal Dialog for Settings */
+.settings-modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.58);
+  backdrop-filter: blur(2.5px);
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  z-index: 160;
+}
+body.tauri-app .settings-modal { padding-top: 44px; }
+.settings-dialog {
+  position: relative;
+  width: min(940px, 92vw);
+  height: min(690px, 86dvh);
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.65);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.settings-close-btn {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  z-index: 10;
+  color: var(--text-muted);
+}
+.settings-close-btn:hover { background: var(--bg-hover); color: var(--text); }
 .settings-shell {
   flex: 1;
   display: grid;
@@ -1976,7 +2019,7 @@ body.serverless-mode .pc-only-card { display: none !important; }
 .settings-content {
   flex: 1;
   overflow-y: auto;
-  padding: 24px 30px 64px;
+  padding: 36px 36px 40px;
   background: var(--bg);
 }
 .settings-pane { display: none; max-width: 780px; margin: 0 auto; }
@@ -2351,13 +2394,16 @@ body.tauri-app .sidebar-header { height: 37px; border-bottom: 1px solid var(--bo
   .mutual-layout { grid-template-columns: 1fr; }
   .friends-manage-list { grid-template-columns: 1fr; }
   .sync-grid { grid-template-columns: 1fr; padding: 12px 12px 96px; }
+  .settings-modal { padding: 8px; }
+  .settings-dialog { width: 100%; height: 92dvh; border-radius: 16px; }
+  .settings-close-btn { top: 8px; right: 8px; }
   .settings-shell { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
   .settings-nav {
     flex-direction: row;
     overflow-x: auto;
     border-right: none;
     border-bottom: 1px solid var(--border);
-    padding: 8px;
+    padding: 8px 42px 8px 8px;
     gap: 4px;
     align-items: center;
   }

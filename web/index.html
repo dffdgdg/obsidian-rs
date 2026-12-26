@@ -83,14 +83,15 @@
       </div>
 
       <div class="sidebar-footer">
-        <button type="button" class="sidebar-settings-btn nav-item" data-view="sync" id="btn-open-settings" title="Настройки и синхронизация">
-          <span data-icon="settings" data-icon-size="15"></span>
-          <span>Настройки</span>
-          <span id="pending-badge" class="badge hidden">0</span>
-        </button>
-        <div class="sidebar-footer-actions">
+        <div class="sidebar-footer-left">
+          <button type="button" class="icon-btn sidebar-settings-ico" data-view="sync" id="btn-open-settings" title="Настройки и синхронизация" aria-label="Настройки">
+            <span data-icon="settings" data-icon-size="16"></span>
+            <span id="pending-badge" class="badge-dot hidden">0</span>
+          </button>
           <span id="conn-pill" class="conn-pill-dot online" title="Статус подключения"></span>
-          <button type="button" class="icon-btn" id="btn-theme-toggle" title="Сменить тему">
+        </div>
+        <div class="sidebar-footer-actions">
+          <button type="button" class="icon-btn" id="btn-theme-toggle" title="Сменить тему" aria-label="Сменить тему">
             <span class="ico" data-icon="moon" data-icon-size="14"></span>
           </button>
         </div>
@@ -633,21 +634,13 @@
         </div>
       </section>
 
-      <!-- VIEW: SETTINGS (Obsidian-style two-column Settings with Sync, Updates, E2EE, Integrations) -->
-      <section id="view-sync" class="view">
-        <div class="view-header settings-top-header">
-          <div class="view-title-ico">
-            <button class="icon-btn expand-sb-btn" data-expand-sidebar="1" title="Показать боковую панель (Ctrl+\)">
-              <span data-icon="panelLeft" data-icon-size="15"></span>
-            </button>
-            <h2>Настройки</h2>
-          </div>
-          <button type="button" class="btn small" id="btn-settings-close" title="Вернуться к заметкам">
-            <span data-icon="x" data-icon-size="13"></span> Готово
+      <!-- MODAL DIALOG: SETTINGS (Obsidian-style centered two-column modal) -->
+      <div id="view-sync" class="settings-modal hidden" role="dialog" aria-modal="true" aria-label="Настройки">
+        <div class="settings-dialog">
+          <button type="button" class="icon-btn settings-close-btn" id="btn-settings-close" title="Закрыть (Esc)" aria-label="Закрыть настройки">
+            <span data-icon="x" data-icon-size="18"></span>
           </button>
-        </div>
-
-        <div class="settings-shell">
+          <div class="settings-shell">
           <aside class="settings-nav" aria-label="Категории настроек">
             <div class="settings-search-wrap">
               <span data-icon="search" data-icon-size="14"></span>
@@ -694,7 +687,7 @@
               <div class="settings-card" id="upd-card">
                 <div class="setting-row">
                   <div class="setting-info">
-                    <div class="setting-name">Версия <span id="upd-current-version">v1.2.0</span></div>
+                    <div class="setting-name">Версия <span id="upd-current-version">v1.2.1</span></div>
                     <div class="setting-desc" id="upd-status-box">Новые сборки проверяются через GitHub Releases</div>
                     <a href="https://github.com/dffdgdg/obsidian-rs/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer" class="setting-link">Список изменений</a>
                   </div>
@@ -1057,7 +1050,8 @@
             </div>
           </div>
         </div>
-      </section>
+        </div>
+      </div>
     </main>
 
     <!-- Mobile Floating Bottom Dock (Obsidian Android style) -->
