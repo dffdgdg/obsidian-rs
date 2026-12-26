@@ -27,7 +27,7 @@ window.ObsApp = (() => {
     document.querySelectorAll('.view').forEach((v) => v.classList.remove('active'));
     document.getElementById(`view-${viewName}`)?.classList.add('active');
 
-    document.querySelectorAll('.ribbon-btn[data-view], .mob-nav-btn[data-view]').forEach((b) => {
+    document.querySelectorAll('.nav-item[data-view], .mob-nav-btn[data-view]').forEach((b) => {
       b.classList.toggle('active', b.dataset.view === viewName);
     });
 
@@ -548,7 +548,7 @@ window.ObsApp = (() => {
   function applyThemeIcon(theme) {
     const ico = document.querySelector('#btn-theme-toggle .ico');
     if (ico && window.ObsIcons) {
-      ico.innerHTML = window.ObsIcons.svg(theme === 'dark' ? 'sun' : 'moon', 18);
+      ico.innerHTML = window.ObsIcons.svg(theme === 'dark' ? 'sun' : 'moon', 14);
     }
   }
 
@@ -579,8 +579,11 @@ window.ObsApp = (() => {
   }
 
   function bindEvents() {
-    document.querySelectorAll('.ribbon-btn[data-view], .mob-nav-btn[data-view]').forEach((b) => {
-      b.addEventListener('click', () => switchView(b.dataset.view));
+    document.querySelectorAll('.nav-item[data-view], .mob-nav-btn[data-view]').forEach((b) => {
+      b.addEventListener('click', () => {
+        switchView(b.dataset.view);
+        closeMobileSidebar();
+      });
     });
 
     document.querySelectorAll('.subtab-btn[data-side-tab]').forEach((b) => {
@@ -598,18 +601,49 @@ window.ObsApp = (() => {
 
     const toggleDesktopSidebar = () => {
       const sb = document.getElementById('vault-sidebar');
-      const btn = document.getElementById('btn-toggle-sidebar-desktop');
       if (!sb) return;
       const collapsed = sb.classList.toggle('desktop-collapsed');
-      btn?.classList.toggle('active', !collapsed);
+      document.body.classList.toggle('sidebar-collapsed', collapsed);
       localStorage.setItem('obs_sidebar_collapsed', collapsed ? '1' : '0');
     };
     if (localStorage.getItem('obs_sidebar_collapsed') === '1') {
       document.getElementById('vault-sidebar')?.classList.add('desktop-collapsed');
-    } else {
-      document.getElementById('btn-toggle-sidebar-desktop')?.classList.add('active');
+      document.body.classList.add('sidebar-collapsed');
     }
     document.getElementById('btn-toggle-sidebar-desktop')?.addEventListener('click', toggleDesktopSidebar);
+    document.querySelectorAll('[data-expand-sidebar]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const sb = document.getElementById('vault-sidebar');
+        if (!sb) return;
+        sb.classList.remove('desktop-collapsed');
+        document.body.classList.remove('sidebar-collapsed');
+        localStorage.setItem('obs_sidebar_collapsed', '0');
+      });
+    });
+
+    // Overflow popover menus (Editor "⋯" & Calendar "⋯")
+    const closeAllPopovers = () => {
+      document.querySelectorAll('.popover-menu:not(.hidden)').forEach((m) => m.classList.add('hidden'));
+    };
+    const wirePopover = (btnId, menuId) => {
+      const btn = document.getElementById(btnId);
+      const menu = document.getElementById(menuId);
+      if (!btn || !menu) return;
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const wasHidden = menu.classList.contains('hidden');
+        closeAllPopovers();
+        if (wasHidden) menu.classList.remove('hidden');
+      });
+      menu.addEventListener('click', (e) => {
+        if (e.target.closest('button')) closeAllPopovers();
+      });
+    };
+    wirePopover('btn-editor-more', 'editor-more-menu');
+    wirePopover('btn-cal-more', 'cal-more-menu');
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('.menu-anchor')) closeAllPopovers();
+    });
     document.getElementById('btn-open-shortcuts')?.addEventListener('click', () => {
       document.getElementById('modal-shortcuts')?.classList.remove('hidden');
     });
@@ -768,6 +802,7 @@ window.ObsApp = (() => {
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         document.querySelectorAll('.modal:not(.hidden)').forEach((m) => m.classList.add('hidden'));
+        closeAllPopovers();
         return;
       }
       if (e.altKey && e.key.toLowerCase() === 'z') {

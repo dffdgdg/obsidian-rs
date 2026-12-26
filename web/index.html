@@ -13,48 +13,8 @@
 </head>
 <body>
   <div id="app" class="app-shell">
-    <!-- Desktop Left Icon Ribbon -->
-    <aside class="ribbon" aria-label="Навигация">
-      <div class="ribbon-top">
-        <button class="ribbon-btn active" data-view="notes" title="Заметки (Ctrl+1)">
-          <span class="ico" data-icon="fileText" data-icon-size="18"></span>
-        </button>
-        <button class="ribbon-btn" data-view="calendar" title="Календарь и планы (Ctrl+2)">
-          <span class="ico" data-icon="calendar" data-icon-size="18"></span>
-        </button>
-        <button class="ribbon-btn" data-view="graph" title="Граф связей (Ctrl+3)">
-          <span class="ico" data-icon="network" data-icon-size="18"></span>
-        </button>
-        <button class="ribbon-btn" data-view="database" title="База заметок и Канбан (Ctrl+4)">
-          <span class="ico" data-icon="kanban" data-icon-size="18"></span>
-        </button>
-        <div class="ribbon-sep"></div>
-        <button class="ribbon-btn" id="btn-daily-ribbon" title="Ежедневная заметка">
-          <span class="ico" data-icon="sun" data-icon-size="18"></span>
-        </button>
-        <button class="ribbon-btn" id="btn-quick-switcher" title="Палитра команд и поиск (Ctrl+K)">
-          <span class="ico" data-icon="search" data-icon-size="18"></span>
-        </button>
-        <button class="ribbon-btn" id="btn-toggle-sidebar-desktop" title="Скрыть/показать боковую панель (Ctrl+\)">
-          <span class="ico" data-icon="panelLeft" data-icon-size="18"></span>
-        </button>
-        <button class="ribbon-btn" id="btn-open-shortcuts" title="Горячие клавиши">
-          <span class="ico" data-icon="keyboard" data-icon-size="18"></span>
-        </button>
-      </div>
-      <div class="ribbon-bottom">
-        <button class="ribbon-btn" data-view="sync" title="Синхронизация, телефон и Git">
-          <span class="ico" data-icon="refresh" data-icon-size="18"></span>
-          <span id="pending-badge" class="badge hidden">0</span>
-        </button>
-        <button class="ribbon-btn" id="btn-theme-toggle" title="Сменить тему">
-          <span class="ico" data-icon="moon" data-icon-size="18"></span>
-        </button>
-      </div>
-    </aside>
-
-    <!-- Left Vault Sidebar (Notes Explorer + Tags + Search) -->
-    <aside id="vault-sidebar" class="sidebar">
+    <!-- Unified Left Sidebar (Linear / Notion style) -->
+    <aside id="vault-sidebar" class="sidebar" aria-label="Навигация">
       <div class="sidebar-header">
         <div class="brand">
           <img src="./icon.svg" alt="" class="brand-logo" />
@@ -62,10 +22,13 @@
         </div>
         <div class="sidebar-actions">
           <button class="icon-btn" id="btn-new-note" title="Новая заметка">
-            <span data-icon="filePlus" data-icon-size="16"></span>
+            <span data-icon="filePlus" data-icon-size="15"></span>
           </button>
           <button class="icon-btn" id="btn-new-folder" title="Новая папка">
-            <span data-icon="folderPlus" data-icon-size="16"></span>
+            <span data-icon="folderPlus" data-icon-size="15"></span>
+          </button>
+          <button class="icon-btn desktop-only" id="btn-toggle-sidebar-desktop" title="Свернуть панель (Ctrl+\)">
+            <span data-icon="panelLeft" data-icon-size="15"></span>
           </button>
           <button class="icon-btn mobile-only" id="btn-close-sidebar" title="Закрыть">
             <span data-icon="x" data-icon-size="16"></span>
@@ -73,10 +36,34 @@
         </div>
       </div>
 
-      <div class="sidebar-search">
-        <span class="search-ico" data-icon="search" data-icon-size="14"></span>
-        <input id="sidebar-search-input" type="search" placeholder="Поиск заметок и #тегов..." autocomplete="off" />
-      </div>
+      <button type="button" class="sidebar-cmd-btn" id="btn-quick-switcher" title="Палитра команд и поиск (Ctrl+K)">
+        <span class="cmd-left"><span data-icon="search" data-icon-size="13"></span> Поиск и команды…</span>
+        <kbd class="kbd-hint">Ctrl K</kbd>
+      </button>
+
+      <nav class="sidebar-nav" aria-label="Разделы">
+        <button type="button" class="nav-item active" data-view="notes">
+          <span data-icon="fileText" data-icon-size="15"></span><span>Заметки</span>
+        </button>
+        <button type="button" class="nav-item" id="btn-daily-ribbon">
+          <span data-icon="sun" data-icon-size="15"></span><span>Сегодня</span>
+        </button>
+        <button type="button" class="nav-item" data-view="calendar">
+          <span data-icon="calendar" data-icon-size="15"></span><span>Календарь</span>
+        </button>
+        <button type="button" class="nav-item" data-view="database">
+          <span data-icon="kanban" data-icon-size="15"></span><span>База и Канбан</span>
+        </button>
+        <button type="button" class="nav-item" data-view="graph">
+          <span data-icon="network" data-icon-size="15"></span><span>Граф связей</span>
+        </button>
+        <button type="button" class="nav-item" data-view="sync">
+          <span data-icon="refresh" data-icon-size="15"></span><span>Синхронизация</span>
+          <span id="pending-badge" class="badge hidden">0</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-sep"></div>
 
       <div class="sidebar-tabs">
         <button class="subtab-btn active" data-side-tab="files">Файлы</button>
@@ -85,6 +72,9 @@
       </div>
 
       <div id="side-panel-files" class="side-panel active">
+        <div class="sidebar-filter">
+          <input id="sidebar-search-input" type="search" placeholder="Фильтр файлов и #тегов…" autocomplete="off" />
+        </div>
         <div id="search-results-box" class="search-results hidden"></div>
         <div id="file-tree" class="file-tree"></div>
       </div>
@@ -98,10 +88,18 @@
       </div>
 
       <div class="sidebar-footer">
-        <span id="conn-pill" class="conn-pill online">● Локальный сервер</span>
-        <button type="button" class="btn-ghost small" id="btn-open-trash" title="Корзина удалённых заметок">
-          <span data-icon="trash" data-icon-size="13"></span> Корзина
-        </button>
+        <span id="conn-pill" class="conn-pill online">● Локально</span>
+        <div class="sidebar-footer-actions">
+          <button type="button" class="icon-btn" id="btn-open-trash" title="Корзина удалённых заметок">
+            <span data-icon="trash" data-icon-size="14"></span>
+          </button>
+          <button type="button" class="icon-btn" id="btn-open-shortcuts" title="Горячие клавиши">
+            <span data-icon="keyboard" data-icon-size="14"></span>
+          </button>
+          <button type="button" class="icon-btn" id="btn-theme-toggle" title="Сменить тему">
+            <span class="ico" data-icon="moon" data-icon-size="14"></span>
+          </button>
+        </div>
       </div>
     </aside>
 
@@ -151,58 +149,61 @@
 
         <div id="note-workspace" class="note-workspace">
           <div class="editor-toolbar">
-            <div class="note-path-wrap">
-              <span id="note-folder-crumb" class="crumb"></span>
-              <input id="note-title-input" class="note-title-input" type="text" placeholder="Без названия" />
+            <div class="toolbar-left">
+              <button class="icon-btn expand-sb-btn" data-expand-sidebar="1" title="Показать боковую панель (Ctrl+\)">
+                <span data-icon="panelLeft" data-icon-size="15"></span>
+              </button>
+              <div class="note-path-wrap">
+                <span id="note-folder-crumb" class="crumb"></span>
+                <input id="note-title-input" class="note-title-input" type="text" placeholder="Без названия" />
+              </div>
+              <span id="sb-save-state" class="sb-pill toolbar-save-pill">Сохранено</span>
             </div>
             <div class="toolbar-controls">
+              <button type="button" id="voice-rec-pill" class="voice-rec-pill hidden" title="Остановить запись">
+                <span class="rec-dot"></span>
+                <span id="voice-rec-timer">0:00</span>
+                <span data-icon="square" data-icon-size="11"></span>
+              </button>
               <div class="segmented" role="group" aria-label="Режим редактора">
-                <button class="seg-btn active" data-mode="notion" title="Live / Блоки как в Notion">
-                  <span data-icon="sparkles" data-icon-size="14"></span>
+                <button class="seg-btn active" data-mode="notion" title="Блоки (как в Notion)">
+                  <span data-icon="sparkles" data-icon-size="13"></span>
                   <span class="seg-lbl">Блоки</span>
                 </button>
                 <button class="seg-btn" data-mode="edit" title="Исходный Markdown">
-                  <span data-icon="code" data-icon-size="14"></span>
+                  <span data-icon="code" data-icon-size="13"></span>
                   <span class="seg-lbl">MD</span>
                 </button>
                 <button class="seg-btn" data-mode="split" title="Сплит (Markdown + Просмотр)">
-                  <span data-icon="columns" data-icon-size="14"></span>
+                  <span data-icon="columns" data-icon-size="13"></span>
                   <span class="seg-lbl">Сплит</span>
                 </button>
                 <button class="seg-btn" data-mode="preview" title="Режим чтения">
-                  <span data-icon="eye" data-icon-size="14"></span>
+                  <span data-icon="eye" data-icon-size="13"></span>
                   <span class="seg-lbl">Чтение</span>
                 </button>
               </div>
-              <button class="icon-btn" id="btn-save-note" title="Сохранить (Ctrl+S)">
-                <span data-icon="save" data-icon-size="16"></span>
+              <button class="icon-btn" id="btn-toggle-inspector" title="Инспектор: граф, связи, история">
+                <span data-icon="panelRight" data-icon-size="15"></span>
               </button>
-              <button class="icon-btn" id="btn-template-note" title="Вставить шаблон">
-                <span data-icon="layoutTemplate" data-icon-size="16"></span>
-              </button>
-              <button class="icon-btn" id="btn-upload-img" title="Загрузить изображение">
-                <span data-icon="image" data-icon-size="16"></span>
-              </button>
-              <button class="icon-btn" id="btn-record-voice" title="Записать голосовую заметку">
-                <span data-icon="mic" data-icon-size="16"></span>
-              </button>
-              <span id="voice-rec-timer" class="voice-rec-timer hidden">0:00</span>
+              <div class="menu-anchor">
+                <button class="icon-btn" id="btn-editor-more" title="Ещё действия">
+                  <span data-icon="moreHorizontal" data-icon-size="16"></span>
+                </button>
+                <div id="editor-more-menu" class="popover-menu hidden">
+                  <button type="button" id="btn-upload-img"><span data-icon="image" data-icon-size="14"></span> Изображение</button>
+                  <button type="button" id="btn-record-voice"><span data-icon="mic" data-icon-size="14"></span> Голосовая заметка</button>
+                  <button type="button" id="btn-template-note"><span data-icon="layoutTemplate" data-icon-size="14"></span> Вставить шаблон</button>
+                  <div class="ctx-sep"></div>
+                  <button type="button" id="btn-zen-mode"><span data-icon="maximize" data-icon-size="14"></span> Фокус-режим Zen <kbd class="kbd-hint">Alt+Z</kbd></button>
+                  <button type="button" id="btn-save-note"><span data-icon="save" data-icon-size="14"></span> Сохранить <kbd class="kbd-hint">Ctrl+S</kbd></button>
+                  <button type="button" id="btn-export-note-md"><span data-icon="download" data-icon-size="14"></span> Скачать (.md)</button>
+                  <button type="button" id="btn-print-note"><span data-icon="printer" data-icon-size="14"></span> Печать / PDF</button>
+                  <div class="ctx-sep"></div>
+                  <button type="button" class="danger" id="btn-delete-note"><span data-icon="trash" data-icon-size="14"></span> Удалить заметку</button>
+                </div>
+              </div>
               <input id="image-upload-input" type="file" accept="image/*" class="hidden" />
-              <button class="icon-btn" id="btn-zen-mode" title="Режим фокуса Zen (Alt+Z)">
-                <span data-icon="maximize" data-icon-size="16"></span>
-              </button>
-              <button class="icon-btn" id="btn-export-note-md" title="Скачать заметку (.md)">
-                <span data-icon="download" data-icon-size="16"></span>
-              </button>
-              <button class="icon-btn" id="btn-print-note" title="Печать / PDF">
-                <span data-icon="printer" data-icon-size="16"></span>
-              </button>
-              <button class="icon-btn danger" id="btn-delete-note" title="Удалить заметку">
-                <span data-icon="trash" data-icon-size="16"></span>
-              </button>
-              <button class="icon-btn" id="btn-toggle-inspector" title="Связи и оглавление">
-                <span data-icon="panelRight" data-icon-size="16"></span>
-              </button>
             </div>
           </div>
 
@@ -282,13 +283,11 @@
           </div>
 
           <footer id="editor-statusbar" class="editor-statusbar">
-            <span id="sb-save-state" class="sb-pill">Сохранено</span>
-            <span class="sb-sep">•</span>
             <span id="sb-words">0 слов</span>
-            <span class="sb-sep">•</span>
+            <span class="sb-sep">·</span>
             <span id="sb-chars">0 симв.</span>
-            <span class="sb-sep">•</span>
-            <span id="sb-read-time">~1 мин чтения</span>
+            <span class="sb-sep">·</span>
+            <span id="sb-read-time">~1 мин</span>
             <span class="spacer"></span>
             <span id="sb-tasks"></span>
           </footer>
@@ -299,8 +298,10 @@
       <section id="view-graph" class="view">
         <div class="view-header">
           <div class="view-title-ico">
-            <span data-icon="network" data-icon-size="18"></span>
-            <h2>Граф связей заметок</h2>
+            <button class="icon-btn expand-sb-btn" data-expand-sidebar="1" title="Показать боковую панель (Ctrl+\)">
+              <span data-icon="panelLeft" data-icon-size="15"></span>
+            </button>
+            <h2>Граф связей</h2>
           </div>
           <div class="view-controls">
             <label class="checkbox-inline">
@@ -320,8 +321,10 @@
       <section id="view-database" class="view">
         <div class="view-header">
           <div class="view-title-ico">
-            <span data-icon="kanban" data-icon-size="18"></span>
-            <h2>База заметок и Канбан</h2>
+            <button class="icon-btn expand-sb-btn" data-expand-sidebar="1" title="Показать боковую панель (Ctrl+\)">
+              <span data-icon="panelLeft" data-icon-size="15"></span>
+            </button>
+            <h2>База заметок</h2>
           </div>
           <div class="view-controls">
             <div class="segmented">
@@ -340,26 +343,30 @@
       <section id="view-calendar" class="view">
         <div class="view-header calendar-header">
           <div class="cal-title-group">
-            <span data-icon="calendar" data-icon-size="18"></span>
-            <h2>Календарь и планы</h2>
+            <button class="icon-btn expand-sb-btn" data-expand-sidebar="1" title="Показать боковую панель (Ctrl+\)">
+              <span data-icon="panelLeft" data-icon-size="15"></span>
+            </button>
+            <h2>Календарь</h2>
             <span id="cal-now-clock" class="clock-pill"></span>
           </div>
-          <div class="cal-header-right">
-            <div class="cal-subtabs">
-              <button class="cal-tab active" data-cal-tab="planner">Календарь и Сегодня</button>
-              <button class="cal-tab" data-cal-tab="mutual">Найти окно</button>
-              <button class="cal-tab" data-cal-tab="friends">Люди и работы</button>
-            </div>
-            <div class="cal-quick-btns">
-              <button class="btn primary small" id="btn-plan-self">
-                <span data-icon="plus" data-icon-size="14"></span> Запланировать себе
+          <div class="cal-subtabs">
+            <button class="cal-tab active" data-cal-tab="planner">План</button>
+            <button class="cal-tab" data-cal-tab="mutual">Найти окно</button>
+            <button class="cal-tab" data-cal-tab="friends">Люди и работы</button>
+          </div>
+          <div class="cal-quick-btns">
+            <button class="btn primary small" id="btn-plan-self">
+              <span data-icon="plus" data-icon-size="13"></span> План
+            </button>
+            <div class="menu-anchor">
+              <button class="icon-btn" id="btn-cal-more" title="Ещё действия календаря">
+                <span data-icon="moreHorizontal" data-icon-size="16"></span>
               </button>
-              <button class="btn small" id="btn-add-friend-top">
-                <span data-icon="userPlus" data-icon-size="14"></span> Человек
-              </button>
-              <button class="btn small" id="btn-cal-notify" title="Браузерные напоминания за 15 мин">
-                <span data-icon="clock" data-icon-size="14"></span> Напомнить
-              </button>
+              <div id="cal-more-menu" class="popover-menu hidden">
+                <button type="button" id="btn-add-friend-top"><span data-icon="userPlus" data-icon-size="14"></span> Добавить человека</button>
+                <button type="button" id="btn-cal-notify"><span data-icon="clock" data-icon-size="14"></span> Напомнить</button>
+                <button type="button" id="btn-agenda-copy-summary"><span data-icon="copy" data-icon-size="14"></span> Скопировать сводку дня</button>
+              </div>
             </div>
           </div>
         </div>
@@ -411,43 +418,40 @@
 
             <!-- Right/Bottom Agenda Panel: What is planned for Selected Date / Today -->
             <aside class="planner-agenda-col">
-              <div class="agenda-header card">
+              <div class="agenda-header">
                 <div class="agenda-date-nav">
-                  <button class="icon-btn" id="btn-day-prev" title="Предыдущий день"><span data-icon="chevronLeft" data-icon-size="16"></span></button>
+                  <button class="icon-btn" id="btn-day-prev" title="Предыдущий день"><span data-icon="chevronLeft" data-icon-size="15"></span></button>
                   <div class="agenda-date-titles">
                     <div id="agenda-date-title" class="agenda-date-title">Сегодня</div>
                     <div id="agenda-date-sub" class="muted"></div>
                   </div>
-                  <button class="icon-btn" id="btn-day-next" title="Следующий день"><span data-icon="chevronRight" data-icon-size="16"></span></button>
+                  <button class="icon-btn" id="btn-day-next" title="Следующий день"><span data-icon="chevronRight" data-icon-size="15"></span></button>
                 </div>
-                <div class="btn-row">
+                <div class="btn-row" style="margin-top:8px;">
                   <button class="btn primary small" id="btn-agenda-add-self">
-                    <span data-icon="plus" data-icon-size="13"></span> Событие себе
+                    <span data-icon="plus" data-icon-size="12"></span> Событие
                   </button>
                   <button class="btn small" id="btn-agenda-open-daily">
-                    <span data-icon="fileText" data-icon-size="13"></span> Заметка дня
-                  </button>
-                  <button class="btn small" id="btn-agenda-copy-summary" title="Скопировать расписание на день текстом">
-                    <span data-icon="copy" data-icon-size="13"></span> Сводка
+                    <span data-icon="fileText" data-icon-size="12"></span> Заметка дня
                   </button>
                 </div>
               </div>
 
-              <div class="agenda-block card">
+              <div class="agenda-block">
                 <div class="agenda-block-hdr">
-                  <h4>Мои планы на этот день</h4>
+                  <h4>Мои планы</h4>
                 </div>
                 <div id="agenda-my-events" class="agenda-list"></div>
                 <div id="agenda-daily-tasks" class="agenda-daily-tasks"></div>
                 <div class="agenda-quick-task-form" id="agenda-quick-task-form">
-                  <input type="text" id="agenda-quick-task-input" placeholder="+ Быстрая задача в заметку дня..." autocomplete="off" />
+                  <input type="text" id="agenda-quick-task-input" placeholder="+ Задача в заметку дня…" autocomplete="off" />
                   <button type="button" class="btn small" id="btn-agenda-add-task" title="Добавить в Daily/YYYY-MM-DD.md">+</button>
                 </div>
               </div>
 
-              <div class="agenda-block card">
+              <div class="agenda-block">
                 <div class="agenda-block-hdr">
-                  <h4>Кто работает и кто свободен</h4>
+                  <h4>Люди</h4>
                   <span id="agenda-free-count" class="status-badge free"></span>
                 </div>
                 <div class="filter-pills" id="agenda-friends-filter" style="margin-bottom:8px;">
@@ -458,9 +462,9 @@
                 <div id="agenda-friends-list" class="agenda-list"></div>
               </div>
 
-              <div class="agenda-block card">
+              <div class="agenda-block">
                 <div class="agenda-block-hdr">
-                  <h4>Общие свободные окна в этот день</h4>
+                  <h4>Общие окна</h4>
                 </div>
                 <div id="agenda-mutual-day" class="agenda-list"></div>
               </div>
@@ -536,8 +540,10 @@
       <section id="view-sync" class="view">
         <div class="view-header">
           <div class="view-title-ico">
-            <span data-icon="refresh" data-icon-size="18"></span>
-            <h2>Синхронизация: Google Диск, GitHub, Телефон и ПК</h2>
+            <button class="icon-btn expand-sb-btn" data-expand-sidebar="1" title="Показать боковую панель (Ctrl+\)">
+              <span data-icon="panelLeft" data-icon-size="15"></span>
+            </button>
+            <h2>Синхронизация и настройки</h2>
           </div>
         </div>
         <div id="serverless-banner" class="guest-banner hidden" style="margin:0 18px 4px;border-radius:10px;border:1px solid rgba(139,92,246,0.35);">

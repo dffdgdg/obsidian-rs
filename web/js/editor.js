@@ -469,6 +469,7 @@ window.ObsEditor = (() => {
 
   async function toggleVoiceRecording() {
     const btn = document.getElementById('btn-record-voice');
+    const pill = document.getElementById('voice-rec-pill');
     const timerEl = document.getElementById('voice-rec-timer');
 
     if (mediaRecorder && mediaRecorder.state === 'recording') {
@@ -501,13 +502,10 @@ window.ObsEditor = (() => {
         recTimerId = null;
         if (btn) {
           btn.classList.remove('recording');
-          btn.title = 'Записать голосовую заметку';
-          btn.innerHTML = window.ObsIcons.svg('mic', 16);
+          btn.innerHTML = `${window.ObsIcons.svg('mic', 14)} Голосовая заметка`;
         }
-        if (timerEl) {
-          timerEl.classList.add('hidden');
-          timerEl.textContent = '0:00';
-        }
+        if (pill) pill.classList.add('hidden');
+        if (timerEl) timerEl.textContent = '0:00';
         const elapsedSec = Math.max(1, Math.round((Date.now() - recStartMs) / 1000));
         const durLabel = `${Math.floor(elapsedSec / 60)}:${String(elapsedSec % 60).padStart(2, '0')}`;
         const mime = mediaRecorder?.mimeType || 'audio/webm';
@@ -530,13 +528,10 @@ window.ObsEditor = (() => {
       mediaRecorder.start(250);
       if (btn) {
         btn.classList.add('recording');
-        btn.title = 'Остановить запись';
-        btn.innerHTML = window.ObsIcons.svg('square', 15);
+        btn.innerHTML = `${window.ObsIcons.svg('square', 13)} Остановить запись`;
       }
-      if (timerEl) {
-        timerEl.textContent = '0:00';
-        timerEl.classList.remove('hidden');
-      }
+      if (pill) pill.classList.remove('hidden');
+      if (timerEl) timerEl.textContent = '0:00';
       recTimerId = setInterval(() => {
         const s = Math.floor((Date.now() - recStartMs) / 1000);
         if (timerEl) timerEl.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
@@ -742,6 +737,7 @@ window.ObsEditor = (() => {
       document.getElementById('image-upload-input')?.click();
     });
     document.getElementById('btn-record-voice')?.addEventListener('click', toggleVoiceRecording);
+    document.getElementById('voice-rec-pill')?.addEventListener('click', toggleVoiceRecording);
     document.getElementById('image-upload-input')?.addEventListener('change', (e) => {
       const file = e.target.files?.[0];
       if (file) uploadImageFile(file);
