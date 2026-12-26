@@ -456,7 +456,7 @@ window.ObsBlocks = (() => {
         const spans = [];
         out = out.replace(/`([^`\n]+)`/g, (_, c) => {
           const i = spans.length;
-          spans.push(`<code>${c}</code>`);
+          spans.push(`<span class="lp-tok lp-code"><span class="lp-mark">\`</span><code>${c}</code><span class="lp-mark">\`</span></span>`);
           return `\u0000C${i}\u0000`;
         });
         const mathSpans = [];
@@ -474,11 +474,11 @@ window.ObsBlocks = (() => {
           const tNote = tFull.split('#')[0].trim();
           const norm = tNote.replace(/\\/g, '/').replace(/\.md$/i, '').toLowerCase();
           const exists = existingSet.size === 0 || existingSet.has(norm);
-          return `<a href="#" class="wikilink ${exists ? '' : 'missing'}" data-wikilink="${esc(tNote)}">${alias ? alias.trim() : tFull}</a>`;
+          return `<span class="lp-tok lp-wikilink"><span class="lp-mark">[[</span><a href="#" class="wikilink ${exists ? '' : 'missing'}" data-wikilink="${esc(tNote)}">${alias ? alias.trim() : tFull}</a><span class="lp-mark">]]</span></span>`;
         });
-        out = out.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
-        out = out.replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
-        out = out.replace(/~~([^~\n]+)~~/g, '<del>$1</del>');
+        out = out.replace(/\*\*([^*\n]+)\*\*/g, '<span class="lp-tok lp-bold"><span class="lp-mark">**</span><strong>$1</strong><span class="lp-mark">**</span></span>');
+        out = out.replace(/\*([^*\n]+)\*/g, '<span class="lp-tok lp-italic"><span class="lp-mark">*</span><em>$1</em><span class="lp-mark">*</span></span>');
+        out = out.replace(/~~([^~\n]+)~~/g, '<span class="lp-tok lp-strike"><span class="lp-mark">~~</span><del>$1</del><span class="lp-mark">~~</span></span>');
         out = out.replace(/(^|[\s(>])#([A-Za-zА-Яа-яЁё0-9_][A-Za-zА-Яа-яЁё0-9_/\-]*)/g, (m, p, tag) =>
           /^\d+$/.test(tag) ? m : `${p}<a href="#" class="inline-tag" data-tag="${tag}">#${tag}</a>`
         );
@@ -487,6 +487,193 @@ window.ObsBlocks = (() => {
         return out || '&nbsp;';
       })
       .join('<br/>');
+  }
+
+  // --- Token-level Live Preview Engine (Desktop contenteditable for text blocks) ---
+  const LIVE_TEXT_TYPES = ['paragraph', 'h1', 'h2', 'h3', 'todo', 'bullet', 'numbered', 'quote'];
+
+  function parseInlineTokens(text) {
+    const tokens = [];
+    const src = text || '';
+    let i = 0;
+    const patterns = [
+      { type: 'code', re: /^`([^`\n]+)`/, pre: '`', post: '`' },
+      { type: 'wikilink', re: /^\[\[([^\[\]\n]+?)\]\]/, pre: '[[', post: ']]' },
+      { type: 'bold', re: /^\*\*([^*\n]+)\*\*/, pre: '**', post: '**' },
+      { type: 'strike', re: /^~~([^~\n]+)~~/, pre: '~~', post: '~~' },
+      { type: 'italic', re: /^\*([^*\n]+)\*/, pre: '*', post: '*' }
+    ];
+    while (i < src.length) {
+      let matched = false;
+      const slice = src.slice(i);
+      for (const p of patterns) {
+        const m = slice.match(p.re);
+        if (m) {
+          tokens.push({
+            start: i,
+            end: i + m[0].length,
+            type: p.type,
+            pre: p.pre,
+            inner: m[1],
+            post: p.post
+          });
+          i += m[0].length;
+          matched = true;
+          break;
+        }
+      }
+      if (!matched) i += 1;
+    }
+    return tokens;
+  }
+
+  function activeTokenKey(tokens, selStart, selEnd) {
+    const active = tokens.filter((t) => selEnd >= t.start && selStart <= t.end);
+    return active.map((t) => `${t.start}:${t.end}`).join(',');
+  }
+
+  function renderLiveBlockHtml(text, selStart, selEnd) {
+    const esc = window.ObsMarkdown.escHtml;
+    const src = text || '';
+    if (!src) return '';
+    const tokens = parseInlineTokens(src);
+    let pos = 0;
+    let out = '';
+    for (const t of tokens) {
+      if (t.start > pos) out += esc(src.slice(pos, t.start));
+      const isOpen = selEnd >= t.start && selStart <= t.end;
+      if (isOpen) {
+        out += `<span class="lp-live-open lp-${t.type}"><span class="lp-live-m">${esc(t.pre)}</span>${esc(t.inner)}<span class="lp-live-m">${esc(t.post)}</span></span>`;
+      } else {
+        out += `<span class="lp-live-closed lp-${t.type}" data-md-pre="${esc(t.pre)}" data-md-post="${esc(t.post)}">${esc(t.inner)}</span>`;
+      }
+      pos = t.end;
+    }
+    if (pos < src.length) out += esc(src.slice(pos));
+    return out;
+  }
+
+  function readLiveText(node) {
+    if (!node) return '';
+    if (node.nodeType === 3) return node.nodeValue || '';
+    if (node.nodeType !== 1) return '';
+    if (node.tagName === 'BR') return '\n';
+    const pre = node.getAttribute?.('data-md-pre') || '';
+    const post = node.getAttribute?.('data-md-post') || '';
+    let inner = '';
+    for (const ch of node.childNodes) inner += readLiveText(ch);
+    return pre + inner + post;
+  }
+
+  function domPointToRawOffset(root, targetNode, targetOffset) {
+    let total = 0;
+    let found = false;
+    function walk(node) {
+      if (found) return;
+      if (node === targetNode) {
+        if (node.nodeType === 3) {
+          total += targetOffset;
+        } else {
+          for (let i = 0; i < targetOffset && i < node.childNodes.length; i++) {
+            total += readLiveText(node.childNodes[i]).length;
+          }
+        }
+        found = true;
+        return;
+      }
+      if (node.nodeType === 3) {
+        total += (node.nodeValue || '').length;
+      } else if (node.nodeType === 1) {
+        if (node.tagName === 'BR') {
+          total += 1;
+          return;
+        }
+        const pre = node.getAttribute?.('data-md-pre') || '';
+        const post = node.getAttribute?.('data-md-post') || '';
+        total += pre.length;
+        for (const ch of node.childNodes) {
+          walk(ch);
+          if (found) return;
+        }
+        total += post.length;
+      }
+    }
+    walk(root);
+    return total;
+  }
+
+  function getLiveSelection(root) {
+    const sel = window.getSelection?.();
+    if (!sel || sel.rangeCount === 0) return { start: 0, end: 0 };
+    const range = sel.getRangeAt(0);
+    if (!root.contains(range.startContainer) && range.startContainer !== root) return { start: 0, end: 0 };
+    const a = domPointToRawOffset(root, range.startContainer, range.startOffset);
+    const b = domPointToRawOffset(root, range.endContainer, range.endOffset);
+    return a <= b ? { start: a, end: b } : { start: b, end: a };
+  }
+
+  function rawOffsetToDomPoint(root, rawTarget) {
+    let remaining = Math.max(0, rawTarget);
+    let lastPoint = { node: root, offset: root.childNodes.length };
+    function walk(node) {
+      if (node.nodeType === 3) {
+        const len = (node.nodeValue || '').length;
+        lastPoint = { node, offset: len };
+        if (remaining <= len) return { node, offset: remaining };
+        remaining -= len;
+        return null;
+      }
+      if (node.nodeType === 1) {
+        if (node.tagName === 'BR') {
+          if (remaining <= 1) return { node: node.parentNode, offset: Array.prototype.indexOf.call(node.parentNode.childNodes, node) + remaining };
+          remaining -= 1;
+          return null;
+        }
+        const pre = node.getAttribute?.('data-md-pre') || '';
+        const post = node.getAttribute?.('data-md-post') || '';
+        if (pre.length > 0 && remaining <= pre.length) {
+          remaining = 0;
+        } else {
+          remaining -= pre.length;
+        }
+        for (const ch of node.childNodes) {
+          const hit = walk(ch);
+          if (hit) return hit;
+        }
+        remaining = Math.max(0, remaining - post.length);
+      }
+      return null;
+    }
+    return walk(root) || lastPoint;
+  }
+
+  function setLiveSelection(root, start, end = start) {
+    const sel = window.getSelection?.();
+    if (!sel) return;
+    const p1 = rawOffsetToDomPoint(root, start);
+    const p2 = rawOffsetToDomPoint(root, end);
+    try {
+      const range = document.createRange();
+      range.setStart(p1.node, Math.min(p1.offset, p1.node.nodeType === 3 ? p1.node.length : p1.node.childNodes.length));
+      range.setEnd(p2.node, Math.min(p2.offset, p2.node.nodeType === 3 ? p2.node.length : p2.node.childNodes.length));
+      sel.removeAllRanges();
+      sel.addRange(range);
+    } catch {}
+  }
+
+  function syncLiveTokens(el, block, force = false) {
+    if (!el || !block) return;
+    const sel = getLiveSelection(el);
+    const tokens = parseInlineTokens(block.text || '');
+    const nextKey = activeTokenKey(tokens, sel.start, sel.end);
+    if (!force && el.dataset.liveKey === nextKey) return;
+    el.innerHTML = renderLiveBlockHtml(block.text || '', sel.start, sel.end);
+    el.dataset.liveKey = nextKey;
+    setLiveSelection(el, sel.start, sel.end);
+  }
+
+  function useLiveEditor(blockType) {
+    return !isMobileViewport() && LIVE_TEXT_TYPES.includes(blockType);
   }
 
   function autoGrow(ta) {
@@ -703,11 +890,17 @@ window.ObsBlocks = (() => {
           }
 
           const contentClass = `blk-content blk-type-${b.type} ${b.type === 'todo' && b.checked ? 'is-done' : ''}`;
-          const inner = isActive
-            ? `<textarea class="blk-ta ${contentClass}" data-blk-ta="${b.id}" rows="1" placeholder="${
-                idx === 0 && b.type === 'paragraph' ? "Начните писать или введите '/' для команд..." : "Введите '/' или '[['..."
-              }">${esc(b.text)}</textarea>`
-            : `<div class="blk-view ${contentClass}" data-blk-view="${b.id}">${renderInlineHtml(b.text)}</div>`;
+          const placeholderText = idx === 0 && b.type === 'paragraph' ? "Начните писать или введите '/' для команд..." : "Введите '/' или '[['...";
+          let inner = '';
+          if (isActive && useLiveEditor(b.type)) {
+            const initCaret = pendingCaretPos === 'end' ? (b.text || '').length : (pendingCaretPos ?? 0);
+            const initKey = activeTokenKey(parseInlineTokens(b.text || ''), initCaret, initCaret);
+            inner = `<div class="blk-live-ce ${contentClass}" contenteditable="true" spellcheck="true" data-blk-live="${b.id}" data-live-key="${initKey}" data-placeholder="${esc(placeholderText)}">${renderLiveBlockHtml(b.text || '', initCaret, initCaret)}</div>`;
+          } else if (isActive) {
+            inner = `<textarea class="blk-ta ${contentClass}" data-blk-ta="${b.id}" rows="1" placeholder="${esc(placeholderText)}">${esc(b.text)}</textarea>`;
+          } else {
+            inner = `<div class="blk-view ${contentClass}" data-blk-view="${b.id}">${renderInlineHtml(b.text)}</div>`;
+          }
 
           bodyHtml = `<div class="blk-text-wrap" style="padding-left:${indentPx}px">${prefixEl}${inner}</div>`;
         }
@@ -725,9 +918,21 @@ window.ObsBlocks = (() => {
     containerEl.querySelectorAll('textarea').forEach(autoGrow);
   }
 
+  let pendingCaretPos = 'end';
+
   function focusBlock(blockId, caretPos = 'end') {
     activeBlockId = blockId;
+    pendingCaretPos = caretPos;
     renderBlocks();
+    const liveEl = containerEl?.querySelector(`[data-blk-live="${blockId}"]`);
+    if (liveEl) {
+      const b = docState.blocks.find((x) => x.id === blockId);
+      const len = (b?.text || '').length;
+      const pos = caretPos === 'end' ? len : Math.max(0, Math.min(caretPos, len));
+      liveEl.focus({ preventScroll: false });
+      setLiveSelection(liveEl, pos, pos);
+      return;
+    }
     const ta = containerEl?.querySelector(`textarea[data-blk-ta="${blockId}"]`);
     if (ta) {
       ta.focus({ preventScroll: false });
@@ -1134,7 +1339,47 @@ window.ObsBlocks = (() => {
 
       const viewEl = e.target.closest('[data-blk-view]');
       if (viewEl) {
-        focusBlock(viewEl.dataset.blkView, 'end');
+        const bid = viewEl.dataset.blkView;
+        let caret = 'end';
+        const b = docState.blocks.find((x) => x.id === bid);
+        if (b && useLiveEditor(b.type) && b.text) {
+          // Estimate raw offset in clicked view element (so clicking a bold word reveals ONLY that word!)
+          const sel = window.getSelection?.();
+          if (sel && sel.rangeCount > 0 && viewEl.contains(sel.anchorNode)) {
+            const r = document.createRange();
+            r.selectNodeContents(viewEl);
+            r.setEnd(sel.anchorNode, sel.anchorOffset);
+            const visBefore = r.toString();
+            // Approximate match against raw text tokens by stripping markdown markers from visible prefix
+            const clickedTok = e.target.closest('.lp-tok');
+            const cleanVis = visBefore.replace(/\*\*/g, '').replace(/\*/g, '').replace(/~~/g, '').replace(/`/g, '').replace(/\[\[|\]\]/g, '').trimEnd();
+            const tokens = parseInlineTokens(b.text);
+            let rawGuess = cleanVis.length;
+            let visAcc = 0;
+            let rawAcc = 0;
+            let matched = false;
+            for (const t of tokens) {
+              const plainGap = b.text.slice(rawAcc, t.start);
+              if (rawGuess <= visAcc + plainGap.length) {
+                rawGuess = rawAcc + (rawGuess - visAcc);
+                matched = true;
+                break;
+              }
+              visAcc += plainGap.length;
+              rawAcc = t.start;
+              if (rawGuess <= visAcc + t.inner.length) {
+                rawGuess = t.start + t.pre.length + (rawGuess - visAcc);
+                matched = true;
+                break;
+              }
+              visAcc += t.inner.length;
+              rawAcc = t.end;
+            }
+            if (!matched) rawGuess = rawAcc + Math.max(0, rawGuess - visAcc);
+            caret = clickedTok ? Math.max(0, Math.min(b.text.length, rawGuess)) : Math.max(0, Math.min(b.text.length, rawGuess));
+          }
+        }
+        focusBlock(bid, caret);
         return;
       }
 
@@ -1237,6 +1482,27 @@ window.ObsBlocks = (() => {
     });
 
     containerEl.addEventListener('input', (e) => {
+      const liveEl = e.target.closest('[data-blk-live]');
+      if (liveEl) {
+        const id = liveEl.dataset.blkLive;
+        const b = docState.blocks.find((x) => x.id === id);
+        if (!b) return;
+        const raw = readLiveText(liveEl);
+        b.text = raw;
+        if (b.type === 'paragraph' && tryInputRule(b, { value: raw })) return;
+        const sel = getLiveSelection(liveEl);
+        syncLiveTokens(liveEl, b, false);
+        const before = raw.slice(0, sel.start);
+        const slashM = before.match(/(?:^|\s)\/([^\s/]*)$/);
+        if (slashM && b.type !== 'code') {
+          openSlashMenu(id, liveEl, slashM[1], before.lastIndexOf('/'));
+        } else if (slashState.open) {
+          closeSlashMenu();
+        }
+        notifyChanged();
+        return;
+      }
+
       const ta = e.target.closest('textarea[data-blk-ta]');
       if (ta) {
         const id = ta.dataset.blkTa;
@@ -1337,6 +1603,84 @@ window.ObsBlocks = (() => {
     });
 
     containerEl.addEventListener('keydown', (e) => {
+      const liveEl = e.target.closest('[data-blk-live]');
+      if (liveEl) {
+        const id = liveEl.dataset.blkLive;
+        const idx = docState.blocks.findIndex((x) => x.id === id);
+        const b = docState.blocks[idx];
+        if (!b) return;
+        const sel = getLiveSelection(liveEl);
+        if (slashState.open) {
+          const cmds = filteredSlashCommands();
+          if (e.key === 'ArrowDown') { e.preventDefault(); slashState.selectedIdx = (slashState.selectedIdx + 1) % cmds.length; renderSlashMenu(null); return; }
+          if (e.key === 'ArrowUp') { e.preventDefault(); slashState.selectedIdx = (slashState.selectedIdx - 1 + cmds.length) % cmds.length; renderSlashMenu(null); return; }
+          if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); if (cmds[slashState.selectedIdx]) applySlashCommand(cmds[slashState.selectedIdx].id); return; }
+          if (e.key === 'Escape') { e.preventDefault(); closeSlashMenu(); return; }
+        }
+        if (e.key === 'Tab' && ['todo', 'bullet', 'numbered'].includes(b.type)) {
+          e.preventDefault();
+          b.indent = Math.max(0, Math.min(4, (b.indent || 0) + (e.shiftKey ? -1 : 1)));
+          notifyChanged();
+          focusBlock(b.id, sel.start);
+          return;
+        }
+        if (e.key === 'Enter' && !e.shiftKey && ['paragraph', 'h1', 'h2', 'h3', 'todo', 'bullet', 'numbered'].includes(b.type)) {
+          e.preventDefault();
+          if (!b.text.trim() && ['todo', 'bullet', 'numbered'].includes(b.type)) {
+            b.type = 'paragraph'; b.indent = 0; notifyChanged(); focusBlock(b.id, 0); return;
+          }
+          const before = b.text.slice(0, sel.start);
+          const after = b.text.slice(sel.end);
+          b.text = before;
+          const nextType = ['todo', 'bullet', 'numbered'].includes(b.type) ? b.type : 'paragraph';
+          const nextBlock = makeBlock(nextType, { text: after, indent: b.indent || 0 });
+          docState.blocks.splice(idx + 1, 0, nextBlock);
+          notifyChanged();
+          focusBlock(nextBlock.id, 0);
+          return;
+        }
+        if (e.key === 'Backspace' && sel.start === 0 && sel.end === 0) {
+          if (b.indent > 0) { e.preventDefault(); b.indent--; notifyChanged(); focusBlock(b.id, 0); return; }
+          if (['h1', 'h2', 'h3', 'todo', 'bullet', 'numbered', 'quote'].includes(b.type)) { e.preventDefault(); b.type = 'paragraph'; notifyChanged(); focusBlock(b.id, 0); return; }
+          if (b.type === 'paragraph' && idx > 0) {
+            const prev = docState.blocks[idx - 1];
+            if (LIVE_TEXT_TYPES.includes(prev.type)) {
+              e.preventDefault();
+              const joinPos = prev.text.length;
+              prev.text += b.text;
+              docState.blocks.splice(idx, 1);
+              notifyChanged();
+              focusBlock(prev.id, joinPos);
+              return;
+            }
+          }
+        }
+        if (e.key === 'ArrowUp' && sel.start === 0 && idx > 0) { e.preventDefault(); focusBlock(docState.blocks[idx - 1].id, 'end'); return; }
+        if (e.key === 'ArrowDown' && sel.end === (b.text || '').length && idx < docState.blocks.length - 1) { e.preventDefault(); focusBlock(docState.blocks[idx + 1].id, 0); return; }
+        if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'b' || e.key.toLowerCase() === 'i')) {
+          e.preventDefault();
+          const wrapStr = e.key.toLowerCase() === 'b' ? '**' : '*';
+          const mockTa = {
+            value: b.text || '',
+            selectionStart: sel.start,
+            selectionEnd: sel.end,
+            setRangeText(rep, rs, re, mode) {
+              this.value = this.value.slice(0, rs) + rep + this.value.slice(re);
+              if (mode === 'select') { this.selectionStart = rs; this.selectionEnd = rs + rep.length; }
+              else { this.selectionStart = rs + rep.length; this.selectionEnd = this.selectionStart; }
+            },
+            setSelectionRange(ns, ne) { this.selectionStart = ns; this.selectionEnd = ne; }
+          };
+          applyToggleWrapOnTextarea(mockTa, wrapStr);
+          b.text = mockTa.value;
+          liveEl.innerHTML = renderLiveBlockHtml(b.text, mockTa.selectionStart, mockTa.selectionEnd);
+          liveEl.dataset.liveKey = activeTokenKey(parseInlineTokens(b.text), mockTa.selectionStart, mockTa.selectionEnd);
+          setLiveSelection(liveEl, mockTa.selectionStart, mockTa.selectionEnd);
+          notifyChanged();
+        }
+        return;
+      }
+
       const ta = e.target.closest('textarea[data-blk-ta]');
       if (!ta) return;
       const id = ta.dataset.blkTa;
@@ -1492,8 +1836,9 @@ window.ObsBlocks = (() => {
 
     // Blur unfocused block back to rich rendered HTML
     containerEl.addEventListener('focusout', (e) => {
-      const ta = e.target.closest('textarea[data-blk-ta]');
+      const ta = e.target.closest('textarea[data-blk-ta], [data-blk-live]');
       if (!ta) return;
+      const bid = ta.dataset.blkTa || ta.dataset.blkLive;
       setTimeout(() => {
         if (slashState.open || acState.open || blockMenuId) return;
         const curFocus = document.activeElement;
@@ -1509,7 +1854,8 @@ window.ObsBlocks = (() => {
         }
         if (!containerEl.contains(curFocus) || curFocus !== ta) {
           document.getElementById('selection-bubble')?.classList.add('hidden');
-          if (activeBlockId === ta.dataset.blkTa && (!curFocus || !curFocus.dataset?.blkTa)) {
+          const curIsBlk = Boolean(curFocus && (curFocus.dataset?.blkTa || curFocus.dataset?.blkLive));
+          if (activeBlockId === bid && !curIsBlk) {
             activeBlockId = null;
             renderBlocks();
           }
@@ -1517,14 +1863,27 @@ window.ObsBlocks = (() => {
       }, 140);
     });
 
-    // Selection bubble
-    containerEl.addEventListener('mouseup', (e) => {
-      const ta = e.target.closest('textarea[data-blk-ta]');
-      if (ta) setTimeout(() => updateSelectionBubble(ta), 10);
-    });
     containerEl.addEventListener('keyup', (e) => {
+      const liveEl = e.target.closest('[data-blk-live]');
+      if (liveEl) {
+        const b = docState.blocks.find((x) => x.id === liveEl.dataset.blkLive);
+        if (b) syncLiveTokens(liveEl, b, false);
+        return;
+      }
       const ta = e.target.closest('textarea[data-blk-ta]');
       if (ta) updateSelectionBubble(ta);
+    });
+    containerEl.addEventListener('mouseup', (e) => {
+      const liveEl = e.target.closest('[data-blk-live]');
+      if (liveEl) {
+        setTimeout(() => {
+          const b = docState.blocks.find((x) => x.id === liveEl.dataset.blkLive);
+          if (b) syncLiveTokens(liveEl, b, false);
+        }, 0);
+        return;
+      }
+      const ta = e.target.closest('textarea[data-blk-ta]');
+      if (ta) setTimeout(() => updateSelectionBubble(ta), 10);
     });
 
     // Drag & drop reorder
@@ -1687,7 +2046,7 @@ window.ObsBlocks = (() => {
         !e.target.closest('#btn-append-block') &&
         !e.target.closest('[data-md-slash]')
       ) {
-        if (slashState.open && !e.target.closest('textarea[data-blk-ta]')) closeSlashMenu();
+        if (slashState.open && !e.target.closest('textarea[data-blk-ta], [data-blk-live]')) closeSlashMenu();
       }
       if (!e.target.closest('#block-context-menu') && !e.target.closest('[data-blk-menu]')) {
         closeBlockContextMenu();
@@ -1848,6 +2207,8 @@ window.ObsBlocks = (() => {
     wrapActiveBlockSelection,
     insertIntoActiveBlock,
     applyToggleWrapOnTextarea,
+    parseInlineTokens,
+    renderLiveBlockHtml,
     isMenuOpen: () => Boolean(slashState.open || acState.open || blockMenuId),
     bindEvents
   };
