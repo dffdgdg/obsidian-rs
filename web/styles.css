@@ -509,6 +509,7 @@ textarea:focus { border-color: var(--border-strong); }
   top: calc(100% + 5px);
   right: 0;
   min-width: 224px;
+  max-width: calc(100vw - 24px);
   background: var(--bg-elev);
   border-radius: var(--radius);
   box-shadow: var(--shadow);

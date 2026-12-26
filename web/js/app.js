@@ -76,7 +76,7 @@ window.ObsApp = (() => {
     await window.ObsSync.refreshPendingBadge();
   }
 
-  async function reloadFromCache(openInitial = true) {
+  async function reloadFromCache(openInitial = true, { skipActiveReload = false } = {}) {
     const cached = await window.ObsDB.getAllNotes();
     notesDocsMap = new Map();
     for (const d of cached) indexDocIntoMap(d);
@@ -94,9 +94,17 @@ window.ObsApp = (() => {
       await openNote(welcome.path);
     } else if (activeNotePath) {
       const found = cached.find((c) => c.meta.path === activeNotePath);
-      if (found && !window.ObsEditor?.isDirty?.()) {
-        window.ObsEditor.loadDocument(found);
-      } else if (!found) {
+      if (found) {
+        const curContent = window.ObsEditor?.getCurrentContent?.();
+        const busyEditing =
+          skipActiveReload ||
+          window.ObsEditor?.isDirty?.() ||
+          window.ObsBlocks?.isMenuOpen?.() ||
+          (curContent !== null && curContent === found.content);
+        if (!busyEditing) {
+          window.ObsEditor.loadDocument(found);
+        }
+      } else {
         openTabs = openTabs.filter((t) => t !== activeNotePath);
         activeNotePath = openTabs[openTabs.length - 1] || null;
         renderTabs();

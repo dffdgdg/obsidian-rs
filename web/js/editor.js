@@ -290,7 +290,7 @@ window.ObsEditor = (() => {
           client_updated_at: Date.now()
         });
         await window.ObsSync.refreshPendingBadge();
-        await window.ObsApp?.reloadFromCache(false);
+        await window.ObsApp?.reloadFromCache(false, { skipActiveReload: true });
         window.ObsGDrive?.scheduleAutoSync?.();
         if (!silent) window.ObsApp?.showToast('Сохранено локально');
       } else {
@@ -927,12 +927,20 @@ window.ObsEditor = (() => {
     });
   }
 
+  function getCurrentContent() {
+    if (!currentDoc) return null;
+    if (currentMode === 'notion') return window.ObsBlocks.getMarkdown();
+    const ta = document.getElementById('note-editor');
+    return ta ? ta.value : currentDoc.content;
+  }
+
   return {
     loadDocument,
     saveCurrent,
     setMode,
     isDirty: () => dirty,
     getCurrentDoc: () => currentDoc,
+    getCurrentContent,
     bindEvents
   };
 })();

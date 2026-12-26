@@ -781,10 +781,17 @@ window.ObsBlocks = (() => {
 
     if (anchorEl) {
       const rect = anchorEl.getBoundingClientRect();
-      const top = Math.min(window.innerHeight - 280, rect.bottom + 6);
-      const left = Math.min(window.innerWidth - 280, Math.max(12, rect.left));
+      menu.classList.remove('hidden');
+      const menuH = Math.min(280, menu.scrollHeight || 260);
+      const spaceBelow = window.innerHeight - rect.bottom - 12;
+      const top =
+        spaceBelow >= Math.min(180, menuH)
+          ? rect.bottom + 6
+          : Math.max(12, rect.top - menuH - 6);
+      const left = Math.min(window.innerWidth - 260, Math.max(12, rect.left));
       menu.style.top = `${Math.max(12, top)}px`;
       menu.style.left = `${left}px`;
+      return;
     }
     menu.classList.remove('hidden');
   }
@@ -1458,6 +1465,7 @@ window.ObsBlocks = (() => {
       const ta = e.target.closest('textarea[data-blk-ta]');
       if (!ta) return;
       setTimeout(() => {
+        if (slashState.open || acState.open || blockMenuId) return;
         const curFocus = document.activeElement;
         if (curFocus && (curFocus.closest('#slash-menu') || curFocus.closest('#block-ac-popup') || curFocus.closest('#selection-bubble'))) {
           return;
@@ -1622,7 +1630,12 @@ window.ObsBlocks = (() => {
 
     // Global click outside closes floating menus
     document.addEventListener('mousedown', (e) => {
-      if (!e.target.closest('#slash-menu') && !e.target.closest('[data-blk-add]')) {
+      if (
+        !e.target.closest('#slash-menu') &&
+        !e.target.closest('[data-blk-add]') &&
+        !e.target.closest('#btn-append-block') &&
+        !e.target.closest('[data-md-slash]')
+      ) {
         if (slashState.open && !e.target.closest('textarea[data-blk-ta]')) closeSlashMenu();
       }
       if (!e.target.closest('#block-context-menu') && !e.target.closest('[data-blk-menu]')) {
@@ -1633,13 +1646,14 @@ window.ObsBlocks = (() => {
       }
     });
 
-    // Mobile "+ Блок" button in canvas footer
+    // "+ Добавить блок" button in canvas footer
     document.getElementById('btn-append-block')?.addEventListener('click', (e) => {
       const nb = makeBlock('paragraph', { text: '' });
       docState.blocks.push(nb);
       notifyChanged();
       focusBlock(nb.id, 0);
-      openSlashMenu(nb.id, e.currentTarget, '', -1);
+      const ta = containerEl?.querySelector(`textarea[data-blk-ta="${nb.id}"]`);
+      openSlashMenu(nb.id, ta || e.currentTarget, '', -1);
     });
   }
 
@@ -1649,6 +1663,7 @@ window.ObsBlocks = (() => {
     loadMarkdown,
     getMarkdown,
     openSlashMenu,
+    isMenuOpen: () => Boolean(slashState.open || acState.open || blockMenuId),
     bindEvents
   };
 })();
