@@ -173,6 +173,25 @@ window.ObsApp = (() => {
   };
   let lastNonSettingsView = 'notes';
 
+  function getSettingsTabTitle(tabName) {
+    const btn = document.querySelector(`.settings-nav-item[data-set-tab="${tabName}"]`);
+    return btn?.querySelector('.set-nav-lbl')?.textContent?.trim() || 'Настройки';
+  }
+
+  function setSettingsMobPage(page, tabName) {
+    const modal = document.getElementById('view-sync');
+    const titleEl = document.getElementById('settings-mob-title');
+    if (!modal) return;
+    modal.dataset.mobPage = page;
+    if (titleEl) {
+      titleEl.textContent = page === 'detail' ? getSettingsTabTitle(tabName || localStorage.getItem('obs_settings_tab') || 'general') : 'Настройки';
+    }
+    if (page === 'detail') {
+      const content = modal.querySelector('.settings-content');
+      if (content) content.scrollTop = 0;
+    }
+  }
+
   function openSettingsTab(tabName = 'general') {
     document.querySelectorAll('.settings-nav-item[data-set-tab]').forEach((b) => {
       b.classList.toggle('active', b.dataset.setTab === tabName);
@@ -181,6 +200,11 @@ window.ObsApp = (() => {
       p.classList.toggle('active', p.dataset.setPane === tabName);
     });
     localStorage.setItem('obs_settings_tab', tabName);
+    const modal = document.getElementById('view-sync');
+    if (modal?.dataset.mobPage === 'detail') {
+      const titleEl = document.getElementById('settings-mob-title');
+      if (titleEl) titleEl.textContent = getSettingsTabTitle(tabName);
+    }
   }
 
   function closeMobileOverlays() {
@@ -195,12 +219,18 @@ window.ObsApp = (() => {
     document.getElementById('view-sync')?.classList.add('hidden');
   }
 
-  function openSettingsModal() {
+  function openSettingsModal(initialMobPage = 'index') {
     closeMobileOverlays();
     document.getElementById('vault-sidebar')?.classList.remove('open');
     document.getElementById('sidebar-backdrop')?.classList.add('hidden');
     const modal = document.getElementById('view-sync');
     modal?.classList.remove('hidden');
+    const searchEl = document.getElementById('settings-search-input');
+    if (searchEl && searchEl.value) {
+      searchEl.value = '';
+      searchEl.dispatchEvent(new Event('input'));
+    }
+    setSettingsMobPage(initialMobPage, localStorage.getItem('obs_settings_tab') || 'general');
     const themeSel = document.getElementById('set-theme-select');
     if (themeSel) themeSel.value = document.documentElement.getAttribute('data-theme') || 'dark';
     const zenCb = document.getElementById('set-zen-toggle');
@@ -1254,11 +1284,27 @@ window.ObsApp = (() => {
     if (savedSetTab) openSettingsTab(savedSetTab);
     document.querySelector('.settings-nav')?.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-set-tab]');
-      if (btn) openSettingsTab(btn.dataset.setTab);
+      if (!btn) return;
+      openSettingsTab(btn.dataset.setTab);
+      if (window.innerWidth <= 860) {
+        setSettingsMobPage('detail', btn.dataset.setTab);
+      }
     });
     document.getElementById('view-sync')?.addEventListener('click', (e) => {
       const jump = e.target.closest('[data-jump-set-tab]');
-      if (jump) openSettingsTab(jump.dataset.jumpSetTab);
+      if (!jump) return;
+      openSettingsTab(jump.dataset.jumpSetTab);
+      if (window.innerWidth <= 860) {
+        setSettingsMobPage('detail', jump.dataset.jumpSetTab);
+      }
+    });
+    document.getElementById('btn-settings-mob-back')?.addEventListener('click', () => {
+      const modal = document.getElementById('view-sync');
+      if (modal?.dataset.mobPage === 'detail') {
+        setSettingsMobPage('index');
+      } else {
+        closeSettingsModal();
+      }
     });
     document.getElementById('btn-open-settings')?.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -1266,7 +1312,7 @@ window.ObsApp = (() => {
     });
     document.getElementById('btn-settings-close')?.addEventListener('click', closeSettingsModal);
     document.getElementById('view-sync')?.addEventListener('click', (e) => {
-      if (e.target === e.currentTarget) closeSettingsModal();
+      if (e.target === e.currentTarget && window.innerWidth > 860) closeSettingsModal();
     });
     document.getElementById('btn-set-open-trash')?.addEventListener('click', () => {
       document.getElementById('btn-open-trash')?.click();
@@ -1281,7 +1327,13 @@ window.ObsApp = (() => {
         const paneMatch = pane && pane.textContent.toLowerCase().includes(q);
         btn.classList.toggle('hidden', Boolean(q) && !txt.includes(q) && !paneMatch);
       });
-      if (q) {
+      document.querySelectorAll('.settings-nav-card[data-set-group]').forEach((card) => {
+        const hasVisible = Boolean(card.querySelector('.settings-nav-item:not(.hidden)'));
+        card.classList.toggle('hidden', !hasVisible);
+        const grp = card.dataset.setGroup;
+        document.querySelector(`.settings-nav-group[data-set-group="${grp}"]`)?.classList.toggle('hidden', !hasVisible);
+      });
+      if (q && window.innerWidth > 860) {
         const firstVisible = document.querySelector('.settings-nav-item[data-set-tab]:not(.hidden)');
         if (firstVisible) openSettingsTab(firstVisible.dataset.setTab);
       }
@@ -1849,8 +1901,20 @@ window.ObsApp = (() => {
 
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
-        document.querySelectorAll('.modal:not(.hidden)').forEach((m) => m.classList.add('hidden'));
-        closeSettingsModal();
+        const openModals = document.querySelectorAll('.modal:not(.hidden)');
+        if (openModals.length > 0) {
+          openModals.forEach((m) => m.classList.add('hidden'));
+          return;
+        }
+        const settingsEl = document.getElementById('view-sync');
+        if (settingsEl && !settingsEl.classList.contains('hidden')) {
+          if (window.innerWidth <= 860 && settingsEl.dataset.mobPage === 'detail') {
+            setSettingsMobPage('index');
+          } else {
+            closeSettingsModal();
+          }
+          return;
+        }
         closeAllPopovers();
         closeMobileOverlays();
         return;
@@ -2109,11 +2173,11 @@ window.ObsApp = (() => {
         showToast(`Вход в Google отменён: ${gdCallback.error}`);
       } else if (gdCallback.needsInteractiveSignIn) {
         openSettingsTab('sync');
-        switchView('sync');
+        openSettingsModal('detail');
         showToast('Нажмите «Войти через Google Диск», чтобы обновить сессию');
       } else if (gdCallback.setupApplied) {
         openSettingsTab('sync');
-        switchView('sync');
+        openSettingsModal('detail');
         window.ObsGDrive?.renderDriveUi?.();
         showToast('Настройки Google Диска применены — нажмите «Войти»');
       }

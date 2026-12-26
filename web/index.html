@@ -840,9 +840,15 @@
         </div>
       </section>
 
-      <!-- MODAL DIALOG: SETTINGS (Obsidian-style centered two-column modal) -->
-      <div id="view-sync" class="settings-modal hidden" role="dialog" aria-modal="true" aria-label="Настройки">
+      <!-- MODAL DIALOG: SETTINGS (Obsidian-style centered two-column modal / two-level mobile screen) -->
+      <div id="view-sync" class="settings-modal hidden" data-mob-page="index" role="dialog" aria-modal="true" aria-label="Настройки">
         <div class="settings-dialog">
+          <div class="settings-mob-header mobile-only">
+            <button type="button" class="icon-btn settings-mob-back" id="btn-settings-mob-back" aria-label="Назад">
+              <span data-icon="arrowLeft" data-icon-size="22"></span>
+            </button>
+            <div class="settings-mob-title" id="settings-mob-title">Настройки</div>
+          </div>
           <button type="button" class="icon-btn settings-close-btn" id="btn-settings-close" title="Закрыть (Esc)" aria-label="Закрыть настройки">
             <span data-icon="x" data-icon-size="18"></span>
           </button>
@@ -853,33 +859,37 @@
               <input type="search" id="settings-search-input" placeholder="Поиск настроек…" autocomplete="off" />
             </div>
 
-            <div class="settings-nav-group">Настройки</div>
-            <button type="button" class="settings-nav-item active" data-set-tab="general">
-              <span data-icon="sliders" data-icon-size="15"></span><span>Общие</span>
-            </button>
-            <button type="button" class="settings-nav-item" data-set-tab="appearance">
-              <span data-icon="palette" data-icon-size="15"></span><span>Оформление</span>
-            </button>
-            <button type="button" class="settings-nav-item" data-set-tab="editor">
-              <span data-icon="pencil" data-icon-size="15"></span><span>Редактор</span>
-            </button>
-            <button type="button" class="settings-nav-item" data-set-tab="files">
-              <span data-icon="folder" data-icon-size="15"></span><span>Файлы и бэкап</span>
-            </button>
-            <button type="button" class="settings-nav-item" data-set-tab="hotkeys">
-              <span data-icon="keyboard" data-icon-size="15"></span><span>Сочетания клавиш</span>
-            </button>
+            <div class="settings-nav-group" data-set-group="main">Настройки</div>
+            <div class="settings-nav-card" data-set-group="main">
+              <button type="button" class="settings-nav-item active" data-set-tab="general">
+                <span data-icon="sliders" data-icon-size="15"></span><span class="set-nav-lbl">Общие</span><span class="set-nav-chev mobile-only" data-icon="chevronRight" data-icon-size="16"></span>
+              </button>
+              <button type="button" class="settings-nav-item" data-set-tab="appearance">
+                <span data-icon="palette" data-icon-size="15"></span><span class="set-nav-lbl">Оформление</span><span class="set-nav-chev mobile-only" data-icon="chevronRight" data-icon-size="16"></span>
+              </button>
+              <button type="button" class="settings-nav-item" data-set-tab="editor">
+                <span data-icon="pencil" data-icon-size="15"></span><span class="set-nav-lbl">Редактор</span><span class="set-nav-chev mobile-only" data-icon="chevronRight" data-icon-size="16"></span>
+              </button>
+              <button type="button" class="settings-nav-item" data-set-tab="files">
+                <span data-icon="folder" data-icon-size="15"></span><span class="set-nav-lbl">Файлы и бэкап</span><span class="set-nav-chev mobile-only" data-icon="chevronRight" data-icon-size="16"></span>
+              </button>
+              <button type="button" class="settings-nav-item" data-set-tab="hotkeys">
+                <span data-icon="keyboard" data-icon-size="15"></span><span class="set-nav-lbl">Сочетания клавиш</span><span class="set-nav-chev mobile-only" data-icon="chevronRight" data-icon-size="16"></span>
+              </button>
+            </div>
 
-            <div class="settings-nav-group">Синхронизация и защита</div>
-            <button type="button" class="settings-nav-item" data-set-tab="sync">
-              <span data-icon="refresh" data-icon-size="15"></span><span>Синхронизация</span>
-            </button>
-            <button type="button" class="settings-nav-item" data-set-tab="security">
-              <span data-icon="shield" data-icon-size="15"></span><span>Безопасность (E2EE)</span>
-            </button>
-            <button type="button" class="settings-nav-item" data-set-tab="integrations">
-              <span data-icon="globe" data-icon-size="15"></span><span>Интеграции</span>
-            </button>
+            <div class="settings-nav-group" data-set-group="sync">Синхронизация и защита</div>
+            <div class="settings-nav-card" data-set-group="sync">
+              <button type="button" class="settings-nav-item" data-set-tab="sync">
+                <span data-icon="refresh" data-icon-size="15"></span><span class="set-nav-lbl">Синхронизация</span><span class="set-nav-chev mobile-only" data-icon="chevronRight" data-icon-size="16"></span>
+              </button>
+              <button type="button" class="settings-nav-item" data-set-tab="security">
+                <span data-icon="shield" data-icon-size="15"></span><span class="set-nav-lbl">Безопасность (E2EE)</span><span class="set-nav-chev mobile-only" data-icon="chevronRight" data-icon-size="16"></span>
+              </button>
+              <button type="button" class="settings-nav-item" data-set-tab="integrations">
+                <span data-icon="globe" data-icon-size="15"></span><span class="set-nav-lbl">Интеграции</span><span class="set-nav-chev mobile-only" data-icon="chevronRight" data-icon-size="16"></span>
+              </button>
+            </div>
           </aside>
 
           <div class="settings-content">
@@ -893,7 +903,7 @@
               <div class="settings-card" id="upd-card">
                 <div class="setting-row">
                   <div class="setting-info">
-                    <div class="setting-name">Версия <span id="upd-current-version">v2.7.2</span></div>
+                    <div class="setting-name">Версия <span id="upd-current-version">v2.8.0</span></div>
                     <div class="setting-desc" id="upd-status-box">Новые сборки проверяются через GitHub Releases</div>
                     <a href="https://github.com/dffdgdg/tempo/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer" class="setting-link">Список изменений</a>
                   </div>
