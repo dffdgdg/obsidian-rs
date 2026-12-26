@@ -736,13 +736,15 @@ window.ObsCanvas = (() => {
     });
 
     stageEl.addEventListener('wheel', (e) => {
+      if (e.target.closest('.cv-note-picker, .cv-inline-editor, .cv-toolbar, .cv-style-bar, .cv-zoom-bar')) return;
       e.preventDefault();
       const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
       applyZoom(factor, e.clientX, e.clientY);
     }, { passive: false });
 
     stageEl.addEventListener('pointerdown', (e) => {
-      if (e.target.closest('.cv-inline-editor')) return;
+      if (e.target.closest('.cv-inline-editor, .cv-toolbar, .cv-style-bar, .cv-zoom-bar, .cv-note-picker')) return;
+      if (e.button !== 0 && e.button !== 1) return;
       closeNotePicker();
       const b = getActiveBoard();
       if (!b) return;
@@ -883,6 +885,7 @@ window.ObsCanvas = (() => {
     stageEl.addEventListener('pointercancel', endInteraction);
 
     stageEl.addEventListener('dblclick', (e) => {
+      if (e.target.closest('.cv-inline-editor, .cv-toolbar, .cv-style-bar, .cv-zoom-bar, .cv-note-picker')) return;
       const hitG = e.target.closest('.cv-el[data-el-id]');
       if (!hitG) return;
       const el = getActiveBoard()?.elements.find((x) => x.id === hitG.dataset.elId);

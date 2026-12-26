@@ -1166,12 +1166,28 @@ window.ObsEditor = (() => {
 
     const inspPanel = document.getElementById('inspector-panel');
     const inspBtn = document.getElementById('btn-toggle-inspector');
+    const savedInspW = Number(localStorage.getItem('obs_inspector_w'));
+    let lastGoodInspW = savedInspW >= 220 && savedInspW <= 480 ? savedInspW : 272;
+    document.documentElement.style.setProperty('--inspector-w', `${lastGoodInspW}px`);
+
     if (inspPanel && localStorage.getItem('obs_inspector_collapsed') === '1' && window.innerWidth > 860) {
       inspPanel.classList.add('collapsed');
+      document.body.classList.add('inspector-collapsed');
       inspBtn?.classList.remove('active');
     } else {
+      document.body.classList.remove('inspector-collapsed');
       inspBtn?.classList.toggle('active', Boolean(inspPanel && !inspPanel.classList.contains('collapsed')));
     }
+
+    const collapseDesktopInspector = () => {
+      const panel = document.getElementById('inspector-panel');
+      if (!panel) return;
+      panel.classList.add('collapsed');
+      document.body.classList.add('inspector-collapsed');
+      document.documentElement.style.setProperty('--inspector-w', `${lastGoodInspW}px`);
+      localStorage.setItem('obs_inspector_collapsed', '1');
+      document.getElementById('btn-toggle-inspector')?.classList.remove('active');
+    };
 
     const toggleInspector = () => {
       const panel = document.getElementById('inspector-panel');
@@ -1182,6 +1198,8 @@ window.ObsEditor = (() => {
         backdrop?.classList.toggle('hidden', !open);
       } else {
         const collapsed = panel.classList.toggle('collapsed');
+        document.body.classList.toggle('inspector-collapsed', collapsed);
+        document.documentElement.style.setProperty('--inspector-w', `${lastGoodInspW}px`);
         localStorage.setItem('obs_inspector_collapsed', collapsed ? '1' : '0');
         document.getElementById('btn-toggle-inspector')?.classList.toggle('active', !collapsed);
       }
@@ -1192,6 +1210,51 @@ window.ObsEditor = (() => {
       document.getElementById('inspector-panel')?.classList.remove('mobile-show');
       document.getElementById('sidebar-backdrop')?.classList.add('hidden');
     });
+
+    const inspResizer = document.getElementById('inspector-resizer');
+    if (inspResizer) {
+      let dragging = false;
+      let dragPointerId = null;
+      const applyInspW = (px) => {
+        const clamped = Math.max(220, Math.min(480, Math.round(px)));
+        lastGoodInspW = clamped;
+        document.documentElement.style.setProperty('--inspector-w', `${clamped}px`);
+        return clamped;
+      };
+      inspResizer.addEventListener('pointerdown', (e) => {
+        if (window.innerWidth <= 860) return;
+        e.preventDefault();
+        dragging = true;
+        dragPointerId = e.pointerId;
+        document.body.classList.add('resizing-inspector');
+        inspResizer.setPointerCapture?.(e.pointerId);
+      });
+      window.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        const w = window.innerWidth - e.clientX;
+        if (w < 130) {
+          dragging = false;
+          document.body.classList.remove('resizing-inspector');
+          if (dragPointerId !== null) inspResizer.releasePointerCapture?.(dragPointerId);
+          dragPointerId = null;
+          collapseDesktopInspector();
+          return;
+        }
+        applyInspW(w);
+      });
+      window.addEventListener('pointerup', (e) => {
+        if (!dragging) return;
+        dragging = false;
+        dragPointerId = null;
+        document.body.classList.remove('resizing-inspector');
+        const finalW = applyInspW(window.innerWidth - e.clientX);
+        localStorage.setItem('obs_inspector_w', String(finalW));
+      });
+      inspResizer.addEventListener('dblclick', () => {
+        applyInspW(272);
+        localStorage.setItem('obs_inspector_w', '272');
+      });
+    }
 
     document.getElementById('note-preview')?.addEventListener('click', (e) => {
       const copyBtn = e.target.closest('.md-copy-btn');

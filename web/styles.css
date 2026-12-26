@@ -28,6 +28,7 @@
   --radius-lg: 12px;
   --tl-label-w: 156px;
   --sidebar-w: 252px;
+  --inspector-w: 272px;
   --ribbon-w: 42px;
   --topbar-h: 37px;
   --editor-font-size: 14.5px;
@@ -1541,16 +1542,34 @@ body.serverless-mode .pc-only-card { display: none !important; }
 .blk-rich-tap { cursor: pointer; padding: 10px; overflow-x: auto; text-align: center; }
 .blk-rich-preview { pointer-events: none; }
 
-/* Inspector Panel (calm Obsidian-inspired tabbed right sidebar) */
+/* Inspector Panel (calm Obsidian-inspired resizable right sidebar) */
+.inspector-resizer:hover,
+body.resizing-inspector .inspector-resizer { background: var(--accent-soft); box-shadow: inset -2px 0 0 var(--accent); }
+body.resizing-inspector { cursor: col-resize !important; user-select: none !important; }
+body.resizing-inspector .inspector-panel { transition: none !important; }
 .inspector-panel {
-  width: 272px;
+  width: var(--inspector-w);
   border-left: 1px solid var(--border);
   background: var(--bg);
   overflow-y: auto;
+  overflow-x: hidden;
   padding: 0 12px 14px;
   flex-shrink: 0;
+  transition: width 0.16s ease, opacity 0.14s ease, padding 0.16s ease;
 }
-.inspector-panel.collapsed { display: none; }
+@media (min-width: 861px) {
+  .inspector-panel.collapsed {
+    width: 0;
+    min-width: 0;
+    padding: 0;
+    overflow: hidden;
+    border-left: none;
+    opacity: 0;
+    pointer-events: none;
+  }
+  body.inspector-collapsed .inspector-resizer,
+  .inspector-resizer:has(+ .inspector-panel.collapsed) { display: none; }
+}
 .inspector-tabs {
   position: sticky;
   top: 0;
@@ -2733,7 +2752,7 @@ mark.note-find-hit.active {
 }
 .win-ctrl-btn:hover { background: var(--bg-hover); color: var(--text); }
 .win-ctrl-btn.win-ctrl-close:hover { background: #e81123; color: #ffffff; }
-body.tauri-app .inspector-panel { width: 290px; }
+body.tauri-app .inspector-panel { width: var(--inspector-w); }
 body.tauri-app .inspector-tabs { padding-right: 142px; }
 body.tauri-app #view-notes:has(#inspector-panel.collapsed) .tabs-shell { padding-right: 142px; }
 body.tauri-app .view:not(#view-notes) .view-header { padding-right: 148px; }
@@ -2873,6 +2892,7 @@ body.tauri-app .sidebar-header { height: 37px; border-bottom: 1px solid var(--bo
   .sidebar.open { transform: translateX(0); }
   .backdrop { z-index: 32; }
 
+  .inspector-resizer { display: none !important; }
   .inspector-panel { display: none; }
   .inspector-panel.mobile-show {
     display: block;
