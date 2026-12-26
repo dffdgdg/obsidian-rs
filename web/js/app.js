@@ -140,6 +140,7 @@ window.ObsApp = (() => {
     tagsList = Array.from(tagMap.entries()).map(([tag, count]) => ({ tag, count }));
     renderTreeFromMeta();
     renderTagsList();
+    window.ObsSplit?.refreshOptions?.();
     if (openInitial && !activeNotePath && notesMeta.length > 0) {
       const welcome = notesMeta.find((n) => n.path === 'Добро пожаловать.md') || notesMeta[0];
       await openNote(welcome.path);
@@ -428,6 +429,7 @@ window.ObsApp = (() => {
 
     openTabs = openTabs.filter((t) => t !== path);
     navHistory = navHistory.filter((t) => t !== path);
+    window.ObsSplit?.handleNoteDeleted?.(path);
     if (navIndex >= navHistory.length) navIndex = navHistory.length - 1;
     updateNavButtons();
     if (activeNotePath === path) {
@@ -448,6 +450,7 @@ window.ObsApp = (() => {
       });
       openTabs = openTabs.map((t) => (t === fromPath ? doc.meta.path : t));
       navHistory = navHistory.map((t) => (t === fromPath ? doc.meta.path : t));
+      window.ObsSplit?.handleNoteRenamed?.(fromPath, doc.meta.path);
       activeNotePath = doc.meta.path;
       await reloadAll();
       await openNote(doc.meta.path);
@@ -508,6 +511,7 @@ window.ObsApp = (() => {
         await window.ObsSync.refreshPendingBadge();
         openTabs = openTabs.map((t) => (t === fromPath ? cleanTo : t));
         navHistory = navHistory.map((t) => (t === fromPath ? cleanTo : t));
+        window.ObsSplit?.handleNoteRenamed?.(fromPath, cleanTo);
         activeNotePath = cleanTo;
         await reloadFromCache(false);
         await openNote(cleanTo);
@@ -701,14 +705,33 @@ window.ObsApp = (() => {
       localStorage.setItem('obs_sidebar_collapsed', collapsed ? '1' : '0');
     };
     const savedSbW = Number(localStorage.getItem('obs_sidebar_w'));
-    if (savedSbW >= 200 && savedSbW <= 460) {
-      document.documentElement.style.setProperty('--sidebar-w', `${savedSbW}px`);
-    }
+    let lastGoodSbW = savedSbW >= 200 && savedSbW <= 460 ? savedSbW : 252;
+    document.documentElement.style.setProperty('--sidebar-w', `${lastGoodSbW}px`);
+
+    const collapseDesktopSidebar = () => {
+      const sb = document.getElementById('vault-sidebar');
+      if (!sb) return;
+      sb.classList.add('desktop-collapsed');
+      document.body.classList.add('sidebar-collapsed');
+      document.documentElement.style.setProperty('--sidebar-w', `${lastGoodSbW}px`);
+      localStorage.setItem('obs_sidebar_collapsed', '1');
+    };
+    const expandDesktopSidebar = () => {
+      const sb = document.getElementById('vault-sidebar');
+      if (!sb) return;
+      sb.classList.remove('desktop-collapsed');
+      document.body.classList.remove('sidebar-collapsed');
+      document.documentElement.style.setProperty('--sidebar-w', `${lastGoodSbW}px`);
+      localStorage.setItem('obs_sidebar_collapsed', '0');
+    };
+
     const resizer = document.getElementById('sidebar-resizer');
     if (resizer) {
       let dragging = false;
+      let dragPointerId = null;
       const applyW = (px) => {
         const clamped = Math.max(200, Math.min(460, Math.round(px)));
+        lastGoodSbW = clamped;
         document.documentElement.style.setProperty('--sidebar-w', `${clamped}px`);
         return clamped;
       };
@@ -716,16 +739,26 @@ window.ObsApp = (() => {
         if (window.innerWidth <= 860) return;
         e.preventDefault();
         dragging = true;
+        dragPointerId = e.pointerId;
         document.body.classList.add('resizing-sidebar');
         resizer.setPointerCapture?.(e.pointerId);
       });
       window.addEventListener('pointermove', (e) => {
         if (!dragging) return;
+        if (e.clientX < 130) {
+          dragging = false;
+          document.body.classList.remove('resizing-sidebar');
+          if (dragPointerId !== null) resizer.releasePointerCapture?.(dragPointerId);
+          dragPointerId = null;
+          collapseDesktopSidebar();
+          return;
+        }
         applyW(e.clientX);
       });
       window.addEventListener('pointerup', (e) => {
         if (!dragging) return;
         dragging = false;
+        dragPointerId = null;
         document.body.classList.remove('resizing-sidebar');
         const finalW = applyW(e.clientX);
         localStorage.setItem('obs_sidebar_w', String(finalW));
@@ -735,6 +768,13 @@ window.ObsApp = (() => {
         localStorage.setItem('obs_sidebar_w', '252');
       });
     }
+
+    document.getElementById('btn-split-note')?.addEventListener('click', () => {
+      window.ObsSplit?.openInSplit?.();
+    });
+    document.getElementById('btn-split-note-menu')?.addEventListener('click', () => {
+      window.ObsSplit?.openInSplit?.();
+    });
 
     // Back / Forward Note History buttons
     document.getElementById('btn-nav-back')?.addEventListener('click', () => {
@@ -798,13 +838,7 @@ window.ObsApp = (() => {
     }
     document.getElementById('btn-toggle-sidebar-desktop')?.addEventListener('click', toggleDesktopSidebar);
     document.querySelectorAll('[data-expand-sidebar]').forEach((b) => {
-      b.addEventListener('click', () => {
-        const sb = document.getElementById('vault-sidebar');
-        if (!sb) return;
-        sb.classList.remove('desktop-collapsed');
-        document.body.classList.remove('sidebar-collapsed');
-        localStorage.setItem('obs_sidebar_collapsed', '0');
-      });
+      b.addEventListener('click', expandDesktopSidebar);
     });
 
     // Overflow popover menus (Editor "⋯" & Calendar "⋯")
@@ -987,6 +1021,10 @@ window.ObsApp = (() => {
       }
       const fileEl = e.target.closest('.tree-file[data-note-path]');
       if (fileEl) {
+        if (e.altKey || e.ctrlKey || e.metaKey) {
+          window.ObsSplit?.openInSplit?.(fileEl.dataset.notePath);
+          return;
+        }
         openNote(fileEl.dataset.notePath);
         switchView('notes');
       }
@@ -1025,6 +1063,10 @@ window.ObsApp = (() => {
       }
       const tab = e.target.closest('.tab-item[data-tab-path]');
       if (tab) {
+        if (e.altKey || e.ctrlKey || e.metaKey) {
+          window.ObsSplit?.openInSplit?.(tab.dataset.tabPath);
+          return;
+        }
         openNote(tab.dataset.tabPath);
       }
     });
@@ -1317,6 +1359,7 @@ window.ObsApp = (() => {
     const gdCallback = window.ObsGDrive?.consumeRedirectCallback?.() || { handled: false };
     bindEvents();
     window.ObsEditor.bindEvents();
+    window.ObsSplit?.bindEvents?.();
     window.ObsGraph.bindEvents();
     window.ObsDatabase.bindEvents();
     window.ObsCalendar.bindEvents();

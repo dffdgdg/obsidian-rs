@@ -1,4 +1,4 @@
-const CACHE_NAME = 'obsidian-rs-shell-v19';
+const CACHE_NAME = 'obsidian-rs-shell-v20';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -18,6 +18,7 @@ const SHELL_ASSETS = [
   './js/graph.js',
   './js/database.js',
   './js/editor.js',
+  './js/split.js',
   './js/calendar.js',
   './js/app.js'
 ];
