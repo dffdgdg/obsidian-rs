@@ -152,46 +152,16 @@ body.resizing-sidebar .sidebar { transition: none !important; }
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 44px;
-  padding: 0 10px 0 12px;
+  height: 37px;
+  padding: 0 8px;
   flex-shrink: 0;
 }
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-weight: 600;
-  font-size: 13px;
-  letter-spacing: -0.015em;
-  color: var(--text);
-}
-.brand-logo { width: 19px; height: 19px; border-radius: 4px; }
-.sidebar-actions { display: flex; align-items: center; gap: 1px; }
-
-.sidebar-cmd-btn {
-  margin: 2px 10px 8px;
-  height: 30px;
-  padding: 0 8px 0 9px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  background: var(--bg-elev);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--text-muted);
-  font-size: 12.5px;
-  cursor: pointer;
-  transition: border-color 0.12s, color 0.12s;
-  flex-shrink: 0;
-}
-.sidebar-cmd-btn:hover { border-color: var(--border-strong); color: var(--text-secondary); }
-.cmd-left { display: inline-flex; align-items: center; gap: 6px; }
-
+.sidebar-actions-left, .sidebar-actions { display: flex; align-items: center; gap: 2px; }
 .sidebar-nav {
   display: flex;
   flex-direction: column;
   gap: 1px;
-  padding: 0 8px;
+  padding: 6px 8px 0;
   flex-shrink: 0;
 }
 .nav-item {
