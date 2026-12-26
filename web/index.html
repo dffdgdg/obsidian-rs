@@ -162,6 +162,8 @@
 
       <!-- VIEW: NOTES -->
       <section id="view-notes" class="view active">
+        <div class="notes-shell-row">
+        <div class="note-center-col">
         <div class="tabs-shell">
           <button type="button" class="icon-btn expand-sb-btn tabs-expand-btn" data-expand-sidebar="1" title="Показать боковую панель (Ctrl+\)" aria-label="Показать боковую панель">
             <span data-icon="panelLeft" data-icon-size="15"></span>
@@ -286,63 +288,6 @@
               </div>
               <div id="split-panes-host" class="split-panes-host hidden"></div>
             </div>
-
-            <aside id="inspector-panel" class="inspector-panel">
-              <div class="inspector-mobile-hdr">
-                <span>Свойства и связи</span>
-                <button type="button" class="icon-btn" id="btn-close-inspector-mobile" aria-label="Закрыть">
-                  <span data-icon="x" data-icon-size="18"></span>
-                </button>
-              </div>
-              <div class="inspector-tabs" role="tablist" aria-label="Вкладки инспектора">
-                <button type="button" class="insp-tab-btn active" data-insp-tab="links" title="Связи и метаданные" role="tab">
-                  <span data-icon="link2" data-icon-size="14"></span>
-                </button>
-                <button type="button" class="insp-tab-btn" data-insp-tab="toc" title="Оглавление" role="tab">
-                  <span data-icon="list" data-icon-size="14"></span>
-                </button>
-                <button type="button" class="insp-tab-btn" data-insp-tab="graph" title="Локальный граф" role="tab">
-                  <span data-icon="network" data-icon-size="14"></span>
-                </button>
-                <button type="button" class="insp-tab-btn" data-insp-tab="history" title="История версий" role="tab">
-                  <span data-icon="history" data-icon-size="14"></span>
-                </button>
-              </div>
-              <div class="insp-pane active" data-insp-pane="links">
-                <div class="inspector-section">
-                  <h4>Обратные ссылки (<span id="backlinks-count">0</span>)</h4>
-                  <div id="note-backlinks" class="inspector-list"></div>
-                </div>
-                <div class="inspector-section">
-                  <h4>Исходящие ссылки (<span id="outlinks-count">0</span>)</h4>
-                  <div id="note-outlinks" class="inspector-list"></div>
-                </div>
-                <div class="inspector-section">
-                  <h4>Метаданные</h4>
-                  <div id="note-stats" class="note-stats"></div>
-                </div>
-              </div>
-              <div class="insp-pane" data-insp-pane="toc">
-                <div class="inspector-section">
-                  <h4>Оглавление</h4>
-                  <div id="note-toc" class="inspector-list"></div>
-                </div>
-              </div>
-              <div class="insp-pane" data-insp-pane="graph">
-                <div class="inspector-section">
-                  <h4>Локальный граф</h4>
-                  <div class="local-graph-box">
-                    <canvas id="local-graph-canvas" width="248" height="196"></canvas>
-                  </div>
-                </div>
-              </div>
-              <div class="insp-pane" data-insp-pane="history">
-                <div class="inspector-section">
-                  <h4>История версий</h4>
-                  <div id="note-history" class="inspector-list"></div>
-                </div>
-              </div>
-            </aside>
           </div>
 
           <footer id="editor-statusbar" class="editor-statusbar">
@@ -356,6 +301,65 @@
             <span class="sb-sep">·</span>
             <span id="sb-read-time">~1 мин</span>
           </footer>
+        </div>
+        </div>
+
+        <aside id="inspector-panel" class="inspector-panel">
+          <div class="inspector-mobile-hdr">
+            <span>Свойства и связи</span>
+            <button type="button" class="icon-btn" id="btn-close-inspector-mobile" aria-label="Закрыть">
+              <span data-icon="x" data-icon-size="18"></span>
+            </button>
+          </div>
+          <div class="inspector-tabs" role="tablist" aria-label="Вкладки инспектора">
+            <button type="button" class="insp-tab-btn active" data-insp-tab="links" title="Связи и метаданные" role="tab">
+              <span data-icon="link2" data-icon-size="14"></span>
+            </button>
+            <button type="button" class="insp-tab-btn" data-insp-tab="toc" title="Оглавление" role="tab">
+              <span data-icon="list" data-icon-size="14"></span>
+            </button>
+            <button type="button" class="insp-tab-btn" data-insp-tab="graph" title="Локальный граф" role="tab">
+              <span data-icon="network" data-icon-size="14"></span>
+            </button>
+            <button type="button" class="insp-tab-btn" data-insp-tab="history" title="История версий" role="tab">
+              <span data-icon="history" data-icon-size="14"></span>
+            </button>
+          </div>
+          <div class="insp-pane active" data-insp-pane="links">
+            <div class="inspector-section">
+              <h4>Обратные ссылки (<span id="backlinks-count">0</span>)</h4>
+              <div id="note-backlinks" class="inspector-list"></div>
+            </div>
+            <div class="inspector-section">
+              <h4>Исходящие ссылки (<span id="outlinks-count">0</span>)</h4>
+              <div id="note-outlinks" class="inspector-list"></div>
+            </div>
+            <div class="inspector-section">
+              <h4>Метаданные</h4>
+              <div id="note-stats" class="note-stats"></div>
+            </div>
+          </div>
+          <div class="insp-pane" data-insp-pane="toc">
+            <div class="inspector-section">
+              <h4>Оглавление</h4>
+              <div id="note-toc" class="inspector-list"></div>
+            </div>
+          </div>
+          <div class="insp-pane" data-insp-pane="graph">
+            <div class="inspector-section">
+              <h4>Локальный граф</h4>
+              <div class="local-graph-box">
+                <canvas id="local-graph-canvas" width="248" height="196"></canvas>
+              </div>
+            </div>
+          </div>
+          <div class="insp-pane" data-insp-pane="history">
+            <div class="inspector-section">
+              <h4>История версий</h4>
+              <div id="note-history" class="inspector-list"></div>
+            </div>
+          </div>
+        </aside>
         </div>
       </section>
 
